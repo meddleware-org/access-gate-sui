@@ -1,7 +1,18 @@
 // SPDX-License-Identifier: 0BSD
 // Licensed under the 0BSD license; see the LICENSE file.
 
+// Unit tests for `access_gate::access_gate` (97 tests), run with `sui move test --build-env testnet`; CI also requires 100 % module coverage.
+//
+// Layout: the helpers first (they take the shared `PlatformConfig` the version-gated calls need), then the tests grouped by what they prove: the happy
+// paths (create, purchase, consume, burn, airdrop), the commission arithmetic (split, floor, cap, overflow, dust), governance (setters, freeze, policy,
+// zero addresses), the platform setters, version gating (`E_WRONG_VERSION` on every state-changing entry point, `migrate`), and the audit findings that
+// have their own tests (F35 pass kind, F36 policy combinations, F37 the live relay's shape).
+//
+// Every abort is asserted by its numeric code (`#[expected_failure(abort_code = N)]`), because that is what a client sees; the codes are the `E_*`
+// constants in `sources/access_gate.move`, and `access-gate-client` keeps a table of them (its ABI-drift test compares).
+
 #[test_only]
+/// Unit tests of the access gate: purchase, consume, burn, airdrop, governance, commission, versioning and policy.
 module access_gate::access_gate_tests;
 
 use access_gate::access_gate::{Self, Gate, AdminCap, AccessNFT, SoulboundAccessNFT, PlatformConfig, PlatformAdminCap, ACCESS_GATE, AccessBurnedEvent};
@@ -12,12 +23,16 @@ use sui::event;
 use sui::sui::SUI;
 use sui::test_scenario as ts;
 
+/// The gate creator and `AdminCap` holder in every scenario.
 const CREATOR: address = @0xA1;
+/// The buyer, or the NFT owner who consumes.
 const BUYER: address = @0xB0B;
+/// The gate's payment recipient (the operator's share goes here).
 const PAYEE: address = @0xFEE;
+/// The platform treasury when a test sets one (commission goes here).
 const TREASURY: address = @0x7EA;
 
-// Helper: share a PlatformConfig with explicit terms and move to the next tx (so it can be taken).
+/// Share a `PlatformConfig` with explicit terms and move to the next transaction, so a test can take it.
 fun setup_platform_with(
     s: &mut ts::Scenario,
     treasury: address,
@@ -32,14 +47,13 @@ fun setup_platform_with(
     s.next_tx(sender);
 }
 
-// Helper: a zero-commission, zero-fee PlatformConfig (exact payment amounts in tests).
+/// Share a zero-commission, zero-fee `PlatformConfig`, so tests can check exact payment amounts.
 fun setup_platform(s: &mut ts::Scenario) {
     let sender = s.sender();
     setup_platform_with(s, sender, 0, 0, 0);
 }
 
-// Helper: create a gate with explicit policy flags (sets up a zero-fee platform if none exists).
-// Price 0 goes through `create_free_gate`, paying the platform's free-gate fee exactly.
+/// Create a gate with an explicit policy (setting up a zero-fee platform if none exists). Price 0 goes through `create_free_gate`, paying the free-gate fee exactly; any other price through `create_gate`.
 fun new_gate_full(
     s: &mut ts::Scenario,
     price: u64,
@@ -65,19 +79,21 @@ fun new_gate_full(
     ts::return_shared(platform);
 }
 
-// Helpers: the version-gated calls take the shared PlatformConfig; borrow it for the call.
+/// `consume`, borrowing the shared `PlatformConfig` for the call (the version-gated calls all take it).
 fun consume_t(s: &mut ts::Scenario, nft: AccessNFT, gate: &Gate, nonce: vector<u8>) {
     let platform = s.take_shared<PlatformConfig>();
     access_gate::consume(nft, gate, &platform, nonce, s.ctx());
     ts::return_shared(platform);
 }
 
+/// `consume_soulbound`, borrowing the shared `PlatformConfig` for the call.
 fun consume_soulbound_t(s: &mut ts::Scenario, nft: SoulboundAccessNFT, gate: &Gate, nonce: vector<u8>) {
     let platform = s.take_shared<PlatformConfig>();
     access_gate::consume_soulbound(nft, gate, &platform, nonce, s.ctx());
     ts::return_shared(platform);
 }
 
+/// `set_paused`, borrowing the shared `PlatformConfig` for the call.
 fun set_paused_t(s: &mut ts::Scenario, cap: &AdminCap, gate: &mut Gate, v: bool) {
     let platform = s.take_shared<PlatformConfig>();
     access_gate::set_paused(cap, gate, &platform, v);
@@ -86,6 +102,7 @@ fun set_paused_t(s: &mut ts::Scenario, cap: &AdminCap, gate: &mut Gate, v: bool)
 
 
 
+/// `set_auto_burn_at_zero`, borrowing the shared `PlatformConfig` for the call.
 fun set_auto_burn_at_zero_t(s: &mut ts::Scenario, cap: &AdminCap, gate: &mut Gate, v: bool) {
     let platform = s.take_shared<PlatformConfig>();
     access_gate::set_auto_burn_at_zero(cap, gate, &platform, v);
@@ -93,19 +110,19 @@ fun set_auto_burn_at_zero_t(s: &mut ts::Scenario, cap: &AdminCap, gate: &mut Gat
 }
 
 
-// Helper: create a gate with the unrestricted default policy.
+/// Create a gate with the unrestricted default policy.
 fun new_gate(s: &mut ts::Scenario, price: u64, default_uses: u64, soulbound: bool, auto_burn: bool) {
     new_gate_full(s, price, default_uses, soulbound, auto_burn, access_gate::default_gate_policy());
 }
 
-// Helper: freeze `gate` with the shared PlatformConfig (must already exist).
+/// Freeze `gate` with the shared `PlatformConfig` (which must already exist).
 fun freeze_gate(s: &mut ts::Scenario, cap: AdminCap, gate: &mut Gate) {
     let platform = s.take_shared<PlatformConfig>();
     access_gate::make_gate_immutable(cap, gate, &platform, s.ctx());
     ts::return_shared(platform);
 }
 
-// Helper: create a paid, unlimited gate with explicit policy flags.
+/// Create a paid, unlimited gate with explicit policy flags (`pause_blocks_access` off).
 fun new_gate_with_policy(
     s: &mut ts::Scenario,
     price: u64,
@@ -119,14 +136,14 @@ fun new_gate_with_policy(
     );
 }
 
-// Helper: set a price with the shared PlatformConfig.
+/// `set_price` with the shared `PlatformConfig`.
 fun set_price(s: &mut ts::Scenario, cap: &AdminCap, gate: &mut Gate, price: u64) {
     let platform = s.take_shared<PlatformConfig>();
     access_gate::set_price(cap, gate, &platform, price);
     ts::return_shared(platform);
 }
 
-// Helper: airdrop, paying exactly the commission due (from a minted coin).
+/// Airdrop, paying exactly the commission due (from a coin minted for the test).
 fun airdrop(s: &mut ts::Scenario, cap: &AdminCap, gate: &Gate, recipient: address) {
     let platform = s.take_shared<PlatformConfig>();
     let due = access_gate::gate_commission_mist(gate, &platform);
@@ -136,6 +153,7 @@ fun airdrop(s: &mut ts::Scenario, cap: &AdminCap, gate: &Gate, recipient: addres
 }
 
 #[test]
+/// A created gate is shared, its creator holds the `AdminCap`, and the stored price, uses, soulbound flag, pause flag and recipient are what was passed.
 fun test_create_gate_shares_gate_and_grants_cap() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 1_000, 0, false, false);
@@ -156,6 +174,7 @@ fun test_create_gate_shares_gate_and_grants_cap() {
 }
 
 #[test]
+/// Buying from a paid unlimited gate mints a transferable NFT with no use counter to the buyer and, with zero commission, sends the whole price to the payee.
 fun test_purchase_unlimited_pass_routes_payment_and_mints() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -185,6 +204,7 @@ fun test_purchase_unlimited_pass_routes_payment_and_mints() {
 }
 
 #[test]
+/// Paying more than the price refunds the difference to the buyer.
 fun test_purchase_overpay_refunds_remainder() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -207,6 +227,7 @@ fun test_purchase_overpay_refunds_remainder() {
 }
 
 #[test]
+/// A free gate can be bought with a zero coin, and the buyer receives the NFT.
 fun test_purchase_free_gate() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -227,6 +248,7 @@ fun test_purchase_free_gate() {
 
 #[test]
 #[expected_failure(abort_code = 2)]
+/// A payment one MIST below the price aborts with `E_INSUFFICIENT_PAYMENT` (2).
 fun test_purchase_underpay_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -244,6 +266,7 @@ fun test_purchase_underpay_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 1)]
+/// Buying from a paused gate aborts with `E_PAUSED` (1).
 fun test_purchase_paused_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -266,6 +289,7 @@ fun test_purchase_paused_aborts() {
 }
 
 #[test]
+/// Consuming one use of a three-use NFT returns it to the owner with two uses left (auto-burn off).
 fun test_single_use_consume_decrements_and_returns_receipt() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -294,6 +318,7 @@ fun test_single_use_consume_decrements_and_returns_receipt() {
 }
 
 #[test]
+/// Consuming the last use of an NFT on an auto-burn gate deletes it: the owner is left with nothing.
 fun test_single_use_auto_burn_at_zero_deletes() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -319,6 +344,7 @@ fun test_single_use_auto_burn_at_zero_deletes() {
 }
 
 #[test]
+/// Consuming the last use on a gate without auto-burn leaves the owner a spent receipt with 0 uses.
 fun test_single_use_no_auto_burn_keeps_zero_receipt() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -346,6 +372,7 @@ fun test_single_use_no_auto_burn_keeps_zero_receipt() {
 
 #[test]
 #[expected_failure(abort_code = 8)]
+/// A nonce shorter than `MIN_NONCE_LENGTH` (5 bytes against 8) aborts with `E_INVALID_NONCE` (8).
 fun test_consume_short_nonce_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -368,6 +395,7 @@ fun test_consume_short_nonce_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 3)]
+/// Consuming an unlimited pass aborts with `E_NOT_SINGLE_USE` (3): there is nothing to spend.
 fun test_consume_unlimited_pass_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -390,6 +418,7 @@ fun test_consume_unlimited_pass_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 4)]
+/// Consuming an NFT whose uses are all spent aborts with `E_NO_USES_REMAINING` (4).
 fun test_consume_exhausted_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -417,6 +446,7 @@ fun test_consume_exhausted_aborts() {
 }
 
 #[test]
+/// A soulbound gate mints the soulbound type (not the transferable one), and `consume_soulbound` decrements it and returns it to the owner.
 fun test_soulbound_mint_and_consume() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -449,6 +479,7 @@ fun test_soulbound_mint_and_consume() {
 
 #[test]
 #[expected_failure(abort_code = 5)]
+/// Consuming an NFT against a different gate than the one it was minted from aborts with `E_WRONG_GATE` (5).
 fun test_consume_wrong_gate_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -474,6 +505,7 @@ fun test_consume_wrong_gate_aborts() {
 }
 
 #[test]
+/// An admin airdrop on a paid gate (the helper pays exactly the commission due) delivers the NFT to the recipient.
 fun test_airdrop_grants_without_payment() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 1_000_000, 0, false, false);
@@ -490,6 +522,7 @@ fun test_airdrop_grants_without_payment() {
 }
 
 #[test]
+/// The admin setters (price, default uses, auto-burn, payment recipient) change the gate; the soulbound flag has no setter and stays as created.
 fun test_admin_setters() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 3, false, false);
@@ -517,6 +550,7 @@ fun test_admin_setters() {
 }
 
 #[test]
+/// An owner can burn a transferable NFT, after which they hold none.
 fun test_burn_voluntary() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -538,6 +572,7 @@ fun test_burn_voluntary() {
 }
 
 #[test]
+/// Freezing a gate sets `frozen`, destroys the `AdminCap`, and leaves `purchase` working for buyers.
 fun test_make_gate_immutable_renounces_cap_and_freezes() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -570,6 +605,7 @@ fun test_make_gate_immutable_renounces_cap_and_freezes() {
 
 #[test]
 #[expected_failure(abort_code = 6)]
+/// The defensive frozen guard: a second, test-only `AdminCap` presented to a setter after the gate is frozen aborts with `E_GATE_FROZEN` (6).
 fun test_setter_on_frozen_gate_aborts() {
     // Demonstrates the defensive frozen guard: if a cap somehow coexists with a frozen
     // gate, setters abort E_GATE_FROZEN. We freeze via a first cap, then attempt a setter
@@ -593,6 +629,7 @@ fun test_setter_on_frozen_gate_aborts() {
 // ── Commission split (C.1) ─────────────────────────────────────────────────────
 
 #[test]
+/// At 2.5 % a 1000 MIST purchase sends 25 to the treasury and 975 to the payee.
 fun test_purchase_nonzero_commission_splits_payment() {
     let mut s = ts::begin(CREATOR);
     // 2.5% commission to TREASURY; gate price 1000 → commission 25, operator share 975.
@@ -624,6 +661,7 @@ fun test_purchase_nonzero_commission_splits_payment() {
 // ── Commission cap boundary (E_COMMISSION_TOO_HIGH = 7) ─────────────────────────
 
 #[test]
+/// `set_commission_bps` accepts exactly the 1000 bps cap.
 fun test_set_commission_at_cap_succeeds() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 0, 0, 0);
@@ -640,6 +678,7 @@ fun test_set_commission_at_cap_succeeds() {
 
 #[test]
 #[expected_failure(abort_code = 7)] // E_COMMISSION_TOO_HIGH
+/// `set_commission_bps` above the cap aborts with `E_COMMISSION_TOO_HIGH` (7).
 fun test_set_commission_above_cap_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 0, 0, 0);
@@ -656,6 +695,7 @@ fun test_set_commission_above_cap_aborts() {
 // ── Arithmetic boundary (no u64 overflow) ─────────────────────────────────────────
 
 #[test]
+/// A purchase at `u64::MAX` with the 10 % cap does not overflow: the treasury gets floor(MAX × 1000 / 10000) and the payee the rest.
 fun test_purchase_max_price_max_commission_does_not_overflow() {
     let max = 18_446_744_073_709_551_615; // u64::MAX
     let mut s = ts::begin(CREATOR);
@@ -682,6 +722,7 @@ fun test_purchase_max_price_max_commission_does_not_overflow() {
 }
 
 #[test]
+/// At 20 bps a 499 MIST price rounds the commission down to 0, so the payee receives everything and the treasury nothing.
 fun test_commission_dust_rounds_to_zero() {
     // 20 bps on a 499 MIST price: floor(499 * 20 / 10000) = 0 → operator receives everything.
     let mut s = ts::begin(CREATOR);
@@ -706,6 +747,7 @@ fun test_commission_dust_rounds_to_zero() {
 // ── Platform treasury setter (E_ZERO_ADDRESS = 9) ────────────────────────────────
 
 #[test]
+/// `set_platform_treasury` changes the treasury address.
 fun test_set_platform_treasury_updates() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
@@ -721,6 +763,7 @@ fun test_set_platform_treasury_updates() {
 
 #[test]
 #[expected_failure(abort_code = 9)] // E_ZERO_ADDRESS
+/// A zero-address treasury aborts with `E_ZERO_ADDRESS` (9): the commission would be unrecoverable.
 fun test_set_platform_treasury_zero_address_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
@@ -735,6 +778,7 @@ fun test_set_platform_treasury_zero_address_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 9)] // E_ZERO_ADDRESS (OQ12)
+/// `create_gate` with a zero payment recipient aborts with `E_ZERO_ADDRESS` (9) (audit OQ12).
 fun test_create_gate_zero_payment_recipient_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -749,6 +793,7 @@ fun test_create_gate_zero_payment_recipient_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 9)] // E_ZERO_ADDRESS (OQ12)
+/// `create_free_gate` with a zero payment recipient aborts with `E_ZERO_ADDRESS` (9) (audit OQ12).
 fun test_create_free_gate_zero_payment_recipient_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -764,6 +809,7 @@ fun test_create_free_gate_zero_payment_recipient_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 9)] // E_ZERO_ADDRESS (OQ12)
+/// `set_payment_recipient` with the zero address aborts with `E_ZERO_ADDRESS` (9) (audit OQ12).
 fun test_set_payment_recipient_zero_address_aborts() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 3, false, false);
@@ -781,6 +827,7 @@ fun test_set_payment_recipient_zero_address_aborts() {
 // ── init defaults ─────────────────────────────────────────────────────────────────
 
 #[test]
+/// `init` creates the shared `PlatformConfig` with the documented defaults (20 bps, 0.0005 SUI floor, 1 SUI free-gate fee, minimum paid price 0.005 SUI) and gives the publisher the `PlatformAdminCap`, the `Publisher` and both `Display` objects.
 fun test_init_creates_platform_objects() {
     let mut s = ts::begin(CREATOR);
     access_gate::init_for_testing(s.ctx());
@@ -808,7 +855,7 @@ fun test_init_creates_platform_objects() {
 
 // ── Soulbound variants of the consume/burn paths ─────────────────────────────────
 
-// Helper: buyer obtains a soulbound NFT from a fresh gate with `uses` (0 = unlimited).
+/// The buyer obtains a soulbound NFT from a fresh free gate with `uses` uses (0 = unlimited); ends in the buyer's next transaction.
 fun buy_soulbound(s: &mut ts::Scenario, uses: u64) {
     setup_platform(s);
     new_gate(s, 0, uses, true, false);
@@ -822,6 +869,7 @@ fun buy_soulbound(s: &mut ts::Scenario, uses: u64) {
 }
 
 #[test]
+/// An owner can burn a soulbound NFT.
 fun test_burn_soulbound() {
     let mut s = ts::begin(CREATOR);
     buy_soulbound(&mut s, 0);
@@ -834,6 +882,7 @@ fun test_burn_soulbound() {
 
 #[test]
 #[expected_failure(abort_code = 3)] // E_NOT_SINGLE_USE
+/// Soulbound counterpart of the unlimited-pass abort: `E_NOT_SINGLE_USE` (3).
 fun test_consume_soulbound_unlimited_aborts() {
     let mut s = ts::begin(CREATOR);
     buy_soulbound(&mut s, 0);
@@ -846,6 +895,7 @@ fun test_consume_soulbound_unlimited_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 4)] // E_NO_USES_REMAINING
+/// Soulbound counterpart of the exhausted abort: `E_NO_USES_REMAINING` (4).
 fun test_consume_soulbound_exhausted_aborts() {
     let mut s = ts::begin(CREATOR);
     buy_soulbound(&mut s, 1);
@@ -863,6 +913,7 @@ fun test_consume_soulbound_exhausted_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 5)] // E_WRONG_GATE
+/// Soulbound counterpart of the wrong-gate abort: `E_WRONG_GATE` (5).
 fun test_consume_soulbound_wrong_gate_aborts() {
     let mut s = ts::begin(CREATOR);
     buy_soulbound(&mut s, 2);
@@ -878,6 +929,7 @@ fun test_consume_soulbound_wrong_gate_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 8)] // E_INVALID_NONCE
+/// Soulbound counterpart of the short-nonce abort: `E_INVALID_NONCE` (8).
 fun test_consume_soulbound_short_nonce_aborts() {
     let mut s = ts::begin(CREATOR);
     buy_soulbound(&mut s, 2);
@@ -892,6 +944,7 @@ fun test_consume_soulbound_short_nonce_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 5)] // E_WRONG_GATE
+/// A setter given an `AdminCap` bound to another gate aborts with `E_WRONG_GATE` (5).
 fun test_setter_with_foreign_admin_cap_aborts() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 0, false, false); // gate A → cap A
@@ -908,6 +961,7 @@ fun test_setter_with_foreign_admin_cap_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 6)] // E_GATE_FROZEN
+/// An airdrop on a frozen gate (with the test-only second cap) aborts with `E_GATE_FROZEN` (6).
 fun test_airdrop_on_frozen_gate_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -928,6 +982,7 @@ fun test_airdrop_on_frozen_gate_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 1)] // E_PAUSED — a gate frozen while paused can never sell again
+/// A gate frozen while paused (allowed by the default policy) can never sell again: a purchase aborts with `E_PAUSED` (1).
 fun test_frozen_while_paused_gate_cannot_be_purchased() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -951,6 +1006,7 @@ fun test_frozen_while_paused_gate_cannot_be_purchased() {
 }
 
 #[test]
+/// Documents the current semantics: `auto_burn_at_zero` is read at consume time, so turning it on after a mint makes that NFT delete at zero.
 fun test_auto_burn_change_applies_to_existing_nfts() {
     // Documents current semantics: auto_burn_at_zero is read at consume time.
     let mut s = ts::begin(CREATOR);
@@ -983,6 +1039,7 @@ fun test_auto_burn_change_applies_to_existing_nfts() {
 // ── Gate policy (operator-selectable restrictions) ────────────────────────────────
 
 #[test]
+/// A gate created with `default_gate_policy` has every restriction off and no locked commission.
 fun test_create_gate_uses_default_unrestricted_policy() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 0, false, false);
@@ -998,6 +1055,7 @@ fun test_create_gate_uses_default_unrestricted_policy() {
 }
 
 #[test]
+/// A gate created with a policy stores it, readable through the gate and the policy accessors.
 fun test_create_gate_with_policy_stores_policy() {
     let mut s = ts::begin(CREATOR);
     new_gate_with_policy(&mut s, 100, true, true, true);
@@ -1014,6 +1072,7 @@ fun test_create_gate_with_policy_stores_policy() {
 
 #[test]
 #[expected_failure(abort_code = 10)] // E_FREEZE_WHILE_PAUSED
+/// With `freeze_requires_unpaused`, freezing a paused gate aborts with `E_FREEZE_WHILE_PAUSED` (10).
 fun test_freeze_requires_unpaused_blocks_freezing_paused_gate() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1030,6 +1089,7 @@ fun test_freeze_requires_unpaused_blocks_freezing_paused_gate() {
 }
 
 #[test]
+/// With `freeze_requires_unpaused`, freezing an unpaused gate succeeds.
 fun test_freeze_requires_unpaused_allows_freezing_unpaused_gate() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1043,7 +1103,7 @@ fun test_freeze_requires_unpaused_allows_freezing_unpaused_gate() {
     s.end();
 }
 
-// Freezes a 1000-MIST gate at 250 bps, raises the platform rate to the 1000-bps cap, then buys.
+/// Freezes a 1000 MIST gate at 250 bps (locking the terms if `lock`), raises the platform rate to the 1000 bps cap, buys, and returns what the treasury received.
 fun freeze_then_raise_commission_then_buy(lock: bool): u64 {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 250, 0, 0);
@@ -1080,18 +1140,20 @@ fun freeze_then_raise_commission_then_buy(lock: bool): u64 {
 }
 
 #[test]
+/// With `lock_commission_on_freeze`, a purchase after the platform rate rises to 10 % still pays the 2.5 % snapshot (25 of 1000).
 fun test_lock_commission_on_freeze_uses_snapshot() {
     assert!(freeze_then_raise_commission_then_buy(true) == 25, 0); // 2.5% snapshot, not 10%
 }
 
 #[test]
+/// Without the lock, a frozen gate follows the live terms: after the rise to 10 % a purchase pays 100 of 1000.
 fun test_frozen_gate_without_lock_follows_live_commission() {
     assert!(freeze_then_raise_commission_then_buy(false) == 100, 0); // live 10%
 }
 
 // ── Commission floor, minimum price and the 10% cap ───────────────────────────────
 
-// Buys one pass from the most recent gate paying `price`, returns what the treasury received.
+/// Buys one pass from the most recent gate paying `price` and returns what the treasury received (0 if it received nothing).
 fun buy_and_read_treasury(s: &mut ts::Scenario, price: u64): u64 {
     s.next_tx(BUYER);
     let gate = s.take_shared<Gate>();
@@ -1108,6 +1170,7 @@ fun buy_and_read_treasury(s: &mut ts::Scenario, price: u64): u64 {
 }
 
 #[test]
+/// When the percentage is below the floor (0.2 % of 10 000 000 is 20 000 against 1 000 000), the floor is charged.
 fun test_min_commission_applies_to_cheap_purchases() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1121,6 +1184,7 @@ fun test_min_commission_applies_to_cheap_purchases() {
 }
 
 #[test]
+/// When the percentage is above the floor, the percentage is charged (0.2 % of 1000 SUI is 2 SUI).
 fun test_percentage_applies_above_the_floor() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1130,6 +1194,7 @@ fun test_percentage_applies_above_the_floor() {
 }
 
 #[test]
+/// Raising the floor above 10 % of an existing gate's price does not raise the commission past the 10 % cap.
 fun test_commission_capped_at_ten_percent_after_floor_raise() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1145,6 +1210,7 @@ fun test_commission_capped_at_ten_percent_after_floor_raise() {
 }
 
 #[test]
+/// `min_paid_price_mist` is 1 for a zero floor, ten times the floor otherwise, and saturates at `u64::MAX`.
 fun test_min_paid_price_is_ten_times_the_floor() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
@@ -1163,6 +1229,7 @@ fun test_min_paid_price_is_ten_times_the_floor() {
 }
 
 #[test]
+/// Table checks of `commission_for_price`: 0 for price 0, the floor, the 10 % cap, and the percentage.
 fun test_commission_for_price_formula() {
     let t = access_gate::commission_terms_for_testing(20, 1_000_000);
     assert!(access_gate::commission_for_price(0, &t) == 0, 0);
@@ -1173,6 +1240,7 @@ fun test_commission_for_price_formula() {
 
 #[test]
 #[expected_failure(abort_code = 11)] // E_PRICE_TOO_LOW
+/// `create_gate` with a price below the minimum paid price aborts with `E_PRICE_TOO_LOW` (11).
 fun test_create_gate_below_min_price_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1182,6 +1250,7 @@ fun test_create_gate_below_min_price_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 11)] // E_PRICE_TOO_LOW — free gates go through create_free_gate
+/// `create_gate` with price 0 aborts with `E_PRICE_TOO_LOW` (11): free gates go through `create_free_gate`.
 fun test_create_gate_zero_price_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1196,6 +1265,7 @@ fun test_create_gate_zero_price_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 11)] // E_PRICE_TOO_LOW
+/// `set_price` below the minimum paid price aborts with `E_PRICE_TOO_LOW` (11).
 fun test_set_price_below_min_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1212,6 +1282,7 @@ fun test_set_price_below_min_aborts() {
 // ── Free gates ──────────────────────────────────────────────────────────────────
 
 #[test]
+/// `create_free_gate` sends exactly the free-gate fee to the treasury, refunds the excess, and buying from the gate afterwards pays nothing more.
 fun test_create_free_gate_pays_fee_and_refunds_excess() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 100);
@@ -1240,6 +1311,7 @@ fun test_create_free_gate_pays_fee_and_refunds_excess() {
 
 #[test]
 #[expected_failure(abort_code = 2)] // E_INSUFFICIENT_PAYMENT
+/// `create_free_gate` with less than the fee aborts with `E_INSUFFICIENT_PAYMENT` (2).
 fun test_create_free_gate_underpaid_fee_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 100);
@@ -1254,6 +1326,7 @@ fun test_create_free_gate_underpaid_fee_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 12)] // E_FREE_FEE_UNPAID
+/// `set_price(0)` on a gate whose free-gate fee is unpaid aborts with `E_FREE_FEE_UNPAID` (12).
 fun test_set_price_zero_without_fee_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 100);
@@ -1268,6 +1341,7 @@ fun test_set_price_zero_without_fee_aborts() {
 }
 
 #[test]
+/// `make_gate_free` charges the fee once; the price can then go back to paid and to 0 again, and a second `make_gate_free` charges nothing and refunds its coin.
 fun test_make_gate_free_charges_once_then_price_can_toggle() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 100);
@@ -1299,6 +1373,7 @@ fun test_make_gate_free_charges_once_then_price_can_toggle() {
 // ── Airdrop commission ───────────────────────────────────────────────────────────
 
 #[test]
+/// An airdrop on a paid gate sends the commission a purchase would carry to the treasury.
 fun test_airdrop_pays_commission_on_paid_gate() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1320,6 +1395,7 @@ fun test_airdrop_pays_commission_on_paid_gate() {
 
 #[test]
 #[expected_failure(abort_code = 2)] // E_INSUFFICIENT_PAYMENT
+/// An airdrop with less than the commission due aborts with `E_INSUFFICIENT_PAYMENT` (2).
 fun test_airdrop_underpaid_commission_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1337,7 +1413,7 @@ fun test_airdrop_underpaid_commission_aborts() {
 
 // ── pause_blocks_access ───────────────────────────────────────────────────────────
 
-// Mints a 2-use pass from a gate with `pause_blocks_access = block`, pauses the gate, then consumes.
+/// Mints a 2-use pass from a gate whose policy has `pause_blocks_access = block`, pauses the gate, then consumes; aborts or not according to `block`.
 fun consume_while_paused(block: bool) {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1365,17 +1441,20 @@ fun consume_while_paused(block: bool) {
 
 #[test]
 #[expected_failure(abort_code = 1)] // E_PAUSED
+/// With `pause_blocks_access`, consuming from a paused gate aborts with `E_PAUSED` (1).
 fun test_pause_blocks_access_stops_consume() {
     consume_while_paused(true);
 }
 
 #[test]
+/// Without `pause_blocks_access`, consuming from a paused gate still works.
 fun test_pause_without_access_policy_allows_consume() {
     consume_while_paused(false);
 }
 
 // ── Locked terms include the floor ────────────────────────────────────────────────
 
+/// Freezes a 100 000 000 MIST gate (locking the terms if `lock`), raises the commission floor to 5 000 000, buys, and returns what the treasury received.
 fun freeze_then_raise_floor_then_buy(lock: bool): u64 {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 1_000_000, 0);
@@ -1397,6 +1476,7 @@ fun freeze_then_raise_floor_then_buy(lock: bool): u64 {
 }
 
 #[test]
+/// The frozen snapshot includes the floor: after the floor is raised to 5 000 000, a locked gate still pays 1 000 000 and an unlocked one 5 000 000 on a 100 000 000 price.
 fun test_locked_terms_keep_the_floor() {
     assert!(freeze_then_raise_floor_then_buy(true) == 1_000_000, 0);
     assert!(freeze_then_raise_floor_then_buy(false) == 5_000_000, 1);
@@ -1405,6 +1485,7 @@ fun test_locked_terms_keep_the_floor() {
 // ── Platform fee setters ──────────────────────────────────────────────────────────
 
 #[test]
+/// `set_min_commission_mist` and `set_free_gate_fee_mist` update the platform config.
 fun test_platform_fee_setters_update() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
@@ -1422,9 +1503,7 @@ fun test_platform_fee_setters_update() {
 
 // ── Version gating (E_WRONG_VERSION = 13, E_NOT_UPGRADE = 14) ───────────────────
 
-// Helper: a paid 2-use gate (soulbound if `soulbound`), the buyer holding one NFT, then the shared
-// PlatformConfig moved to `version` — as if a newer package had migrated it, so this package's calls
-// must abort. Ends in a fresh CREATOR transaction.
+/// A paid 2-use gate (soulbound if `soulbound`) with the buyer holding one NFT, then the shared `PlatformConfig` moved to `version`, as if a newer package had migrated it, so this package's calls must abort. Ends in a fresh CREATOR transaction.
 fun versioned_setup(s: &mut ts::Scenario, soulbound: bool, version: u64) {
     setup_platform(s);
     new_gate(s, 100, 2, soulbound, false);
@@ -1443,6 +1522,7 @@ fun versioned_setup(s: &mut ts::Scenario, soulbound: bool, version: u64) {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `airdrop` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_airdrop() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1458,6 +1538,7 @@ fun test_wrong_version_blocks_airdrop() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_price` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_price() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1473,6 +1554,7 @@ fun test_wrong_version_blocks_set_price() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `make_gate_free` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_make_gate_free() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1488,6 +1570,7 @@ fun test_wrong_version_blocks_make_gate_free() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_payment_recipient` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_payment_recipient() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1503,6 +1586,7 @@ fun test_wrong_version_blocks_set_payment_recipient() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_paused` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_paused() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1518,6 +1602,7 @@ fun test_wrong_version_blocks_set_paused() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_default_uses` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_default_uses() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1533,6 +1618,7 @@ fun test_wrong_version_blocks_set_default_uses() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_auto_burn_at_zero` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_auto_burn_at_zero() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1548,6 +1634,7 @@ fun test_wrong_version_blocks_set_auto_burn_at_zero() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_nft_name` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_nft_name() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1563,6 +1650,7 @@ fun test_wrong_version_blocks_set_nft_name() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_nft_image_url` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_nft_image_url() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1578,6 +1666,7 @@ fun test_wrong_version_blocks_set_nft_image_url() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_nft_description` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_nft_description() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1593,6 +1682,7 @@ fun test_wrong_version_blocks_set_nft_description() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `make_gate_immutable` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_make_gate_immutable() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1607,6 +1697,7 @@ fun test_wrong_version_blocks_make_gate_immutable() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `create_gate` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_create_gate() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1621,6 +1712,7 @@ fun test_wrong_version_blocks_create_gate() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `create_free_gate` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_create_free_gate() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1635,6 +1727,7 @@ fun test_wrong_version_blocks_create_free_gate() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `purchase` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_purchase() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1649,6 +1742,7 @@ fun test_wrong_version_blocks_purchase() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `consume` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_consume() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1662,6 +1756,7 @@ fun test_wrong_version_blocks_consume() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `consume_soulbound` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_consume_soulbound() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, true, 2);
@@ -1675,6 +1770,7 @@ fun test_wrong_version_blocks_consume_soulbound() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_platform_treasury` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_platform_treasury() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1688,6 +1784,7 @@ fun test_wrong_version_blocks_set_platform_treasury() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_commission_bps` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_commission_bps() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1701,6 +1798,7 @@ fun test_wrong_version_blocks_set_commission_bps() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_min_commission_mist` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_min_commission_mist() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1714,6 +1812,7 @@ fun test_wrong_version_blocks_set_min_commission_mist() {
 
 #[test]
 #[expected_failure(abort_code = 13)]
+/// With the `PlatformConfig` at another package version, `set_free_gate_fee_mist` aborts with `E_WRONG_VERSION` (13).
 fun test_wrong_version_blocks_set_free_gate_fee_mist() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2);
@@ -1726,6 +1825,7 @@ fun test_wrong_version_blocks_set_free_gate_fee_mist() {
 }
 
 #[test]
+/// `migrate` moves a config left at an older version to this package's version, after which this version's calls work again.
 fun test_migrate_moves_an_older_config_forward() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 0); // a config left at an older version: this package's calls abort
@@ -1749,6 +1849,7 @@ fun test_migrate_moves_an_older_config_forward() {
 
 #[test]
 #[expected_failure(abort_code = 14)]
+/// `migrate` on a config already at this version aborts with `E_NOT_UPGRADE` (14).
 fun test_migrate_at_current_version_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1762,6 +1863,7 @@ fun test_migrate_at_current_version_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 14)]
+/// `migrate` on a config already past this version aborts with `E_NOT_UPGRADE` (14).
 fun test_migrate_never_moves_backwards() {
     let mut s = ts::begin(CREATOR);
     versioned_setup(&mut s, false, 2); // migrated past this package by a newer one
@@ -1774,6 +1876,7 @@ fun test_migrate_never_moves_backwards() {
 }
 
 #[test]
+/// `init` creates the config at `package_version()` (1).
 fun test_init_and_test_configs_start_at_the_package_version() {
     let mut s = ts::begin(CREATOR);
     access_gate::init_for_testing(s.ctx());
@@ -1789,6 +1892,7 @@ fun test_init_and_test_configs_start_at_the_package_version() {
 
 #[test]
 #[expected_failure(abort_code = 15, location = access_gate)] // E_POLICY_COMBINATION
+/// A policy whose pause blocks access but which does not require unpaused to freeze aborts with `E_POLICY_COMBINATION` (15).
 fun test_policy_pause_blocks_access_without_freeze_guard_aborts() {
     let _p = access_gate::new_gate_policy(false, false, false, true);
     abort 0
@@ -1796,12 +1900,14 @@ fun test_policy_pause_blocks_access_without_freeze_guard_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 15, location = access_gate)] // E_POLICY_COMBINATION
+/// A policy whose pause blocks decryption but which does not require unpaused to freeze aborts with `E_POLICY_COMBINATION` (15).
 fun test_policy_pause_blocks_decryption_without_freeze_guard_aborts() {
     let _p = access_gate::new_gate_policy(false, true, true, false);
     abort 0
 }
 
 #[test]
+/// The policies that are allowed: pause may block access and decryption when freezing a paused gate is refused, and without a pause-blocks flag the freeze guard is optional.
 fun test_policy_combinations_that_are_allowed() {
     // Pause may block access and decryption when the gate cannot be frozen while paused …
     let both = access_gate::new_gate_policy(true, false, true, true);
@@ -1816,6 +1922,7 @@ fun test_policy_combinations_that_are_allowed() {
 
 #[test]
 #[expected_failure(abort_code = 16, location = access_gate)] // E_USES_KIND_IMMUTABLE
+/// `set_default_uses` from 0 to N aborts with `E_USES_KIND_IMMUTABLE` (16).
 fun test_set_default_uses_cannot_turn_unlimited_into_single_use() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 0, false, false);
@@ -1832,6 +1939,7 @@ fun test_set_default_uses_cannot_turn_unlimited_into_single_use() {
 
 #[test]
 #[expected_failure(abort_code = 16, location = access_gate)] // E_USES_KIND_IMMUTABLE
+/// `set_default_uses` from N to 0 aborts with `E_USES_KIND_IMMUTABLE` (16).
 fun test_set_default_uses_cannot_turn_single_use_into_unlimited() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 2, false, false);
@@ -1847,6 +1955,7 @@ fun test_set_default_uses_cannot_turn_single_use_into_unlimited() {
 }
 
 #[test]
+/// `set_default_uses` may change the number of uses of a single-use gate.
 fun test_set_default_uses_may_change_the_count() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 2, false, false);
@@ -1863,6 +1972,7 @@ fun test_set_default_uses_may_change_the_count() {
 }
 
 #[test]
+/// `set_default_uses(0)` on an unlimited gate is allowed (no change of kind).
 fun test_set_default_uses_keeps_unlimited_unlimited() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 0, false, false);
@@ -1881,6 +1991,7 @@ fun test_set_default_uses_keeps_unlimited_unlimited() {
 // ── F37: paths other packages and the live relay rely on ───────────────────────────────
 
 #[test]
+/// The live relay's shape (soulbound, one use, burn at zero): the last consume emits `AccessBurnedEvent` in the same transaction and deletes the pass.
 fun test_soulbound_auto_burn_consume_to_zero_emits_burn_and_deletes() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1907,6 +2018,7 @@ fun test_soulbound_auto_burn_consume_to_zero_emits_burn_and_deletes() {
 }
 
 #[test]
+/// `is_valid_for`, `is_valid_for_soulbound`, `gate_id` and `gate_id_soulbound` identify a pass's own gate and no other.
 fun test_is_valid_for_is_true_only_for_the_passes_own_gate() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
@@ -1943,6 +2055,7 @@ fun test_is_valid_for_is_true_only_for_the_passes_own_gate() {
 }
 
 #[test]
+/// The NFT display setters (name, image URL, description) and the matching views, the cap/gate links, the policy view and the commission-terms accessors.
 fun test_display_setters_and_views() {
     let mut s = ts::begin(CREATOR);
     new_gate(&mut s, 100, 0, false, false);

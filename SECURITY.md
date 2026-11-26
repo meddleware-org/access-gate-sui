@@ -55,7 +55,7 @@ treated as high severity:
 4. **Commission is bounded and exact.** A paid mint pays `max(price × bps / 10000, min_commission)`,
    never more than 10% of the price (`commission_bps` itself is capped at 1000,
    `E_COMMISSION_TOO_HIGH`); computed in u128 so no price can overflow, and the operator share cannot
-   underflow. The platform treasury can never be set to the zero address (`E_ZERO_ADDRESS`).
+   underflow. Neither the platform treasury nor a gate's payment recipient can be the zero address (`E_ZERO_ADDRESS`).
 5. **The platform is always paid.** A paid price is at least `min_paid_price_mist`
    (`E_PRICE_TOO_LOW`); a price of 0 requires the free-gate fee (`E_FREE_FEE_UNPAID`); every
    purchase and airdrop of a paid gate carries the commission.

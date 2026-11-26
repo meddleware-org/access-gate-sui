@@ -35,6 +35,7 @@
 
 set -euo pipefail
 
+# warn <message...>: a line on stderr (errors and refusals; progress goes to stdout).
 warn() { echo "$*" >&2; }
 
 NETWORK="${NETWORK:-testnet}"
@@ -44,6 +45,7 @@ if [[ -f "$ENV_FILE" ]]; then
   source "$ENV_FILE"
 fi
 
+# A dry run unless DRY_RUN=0; the UpgradeCap is left alone unless --include-upgrade-cap is passed.
 DRY_RUN="${DRY_RUN:-1}"
 INCLUDE_UPGRADE_CAP=""
 POSITIONAL=()
@@ -61,6 +63,7 @@ MULTISIG_ADDRESS="${MULTISIG_ADDRESS:-${POSITIONAL[0]:-}}"
 
 # The committed record of the authority objects (written by publish.sh) is preferred over the git-ignored .env.
 DEPLOYMENTS_JSON="$(dirname "$0")/../deployments.json"
+# rec <key>: one authority object id from deployments.json for this network (empty if there is none), so the committed record wins over the .env.
 rec() {
   if [[ -f "$DEPLOYMENTS_JSON" ]]; then
     jq -r --arg n "$NETWORK" --arg k "$1" '.[$n].authorityObjects[$k] // empty' "$DEPLOYMENTS_JSON" 2>/dev/null || true

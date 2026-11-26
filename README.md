@@ -28,7 +28,7 @@ to restrict to holders of a specific NFT. It knows nothing about any particular 
 ## Quick start
 
 ```bash
-sui move test --build-env testnet   # 85 unit tests
+sui move test --build-env testnet   # 97 unit tests
 ./scripts/publish.sh testnet --create-gate   # publish + bootstrap a first gate
 ```
 
@@ -117,6 +117,22 @@ Every full release follows [CUSTODY.md](CUSTODY.md): publish from the deploy key
 UpgradeCap and platform objects to the multisig, launch, verify during the planned window, then the
 multisig burns the UpgradeCap on the planned date. `PlatformAdminCap` stays with the multisig.
 `deployments.json` records the custody state per network.
+
+## Development
+
+The checks CI runs on every push (`.github/workflows/move-ci.yml`), with the Sui CLI pinned to 1.81.0 there:
+
+```bash
+sui move build --build-env testnet --lint --warnings-are-errors   # the build, with the Move linter on; a warning fails it
+sui move test --build-env testnet --coverage                       # 97 unit tests; CI requires every module at 100 % coverage
+sui move coverage summary                                          # the coverage figures the gate reads
+bash tests/scripts/make_immutable_test.sh                          # offline tests of the custody scripts, against a stub `sui`
+bash tests/scripts/publish_guard_test.sh
+bash tests/scripts/transfer_test.sh
+shellcheck -x -P SCRIPTDIR scripts/*.sh tests/scripts/*.sh         # the lint CI runs on the shell scripts
+```
+
+How to propose a change: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Security & audit
 

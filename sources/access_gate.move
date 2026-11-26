@@ -127,7 +127,7 @@ public struct ACCESS_GATE has drop {}
 
 // ── Error codes ────────────────────────────────────────────────────────────────
 
-/// The gate is paused; `purchase` is disabled.
+/// The gate is paused: `purchase` is disabled, and so is `consume` when the gate's policy has `pause_blocks_access`.
 const E_PAUSED: u64 = 1;
 /// The supplied payment coin is worth less than the gate's `price_mist`.
 const E_INSUFFICIENT_PAYMENT: u64 = 2;
@@ -144,7 +144,8 @@ const E_COMMISSION_TOO_HIGH: u64 = 7;
 /// `consume` was called with a nonce shorter than `MIN_NONCE_LENGTH` bytes.
 const E_INVALID_NONCE: u64 = 8;
 
-/// `set_platform_treasury` was called with the zero address (commission would be unrecoverable).
+/// The zero address was given where money is sent: `set_platform_treasury` (the commission would be unrecoverable), or a gate's payment recipient in `create_gate`,
+/// `create_free_gate` and `set_payment_recipient` (every operator share would be burned).
 const E_ZERO_ADDRESS: u64 = 9;
 /// `make_gate_immutable` on a paused gate whose policy has `freeze_requires_unpaused`.
 const E_FREEZE_WHILE_PAUSED: u64 = 10;
@@ -206,8 +207,11 @@ const BPS_DENOMINATOR: u64 = 10000;
 /// price is 0.005 SUI); 1 SUI to make a gate free. They only take effect when the package is published
 /// (the mainnet publish); a live `PlatformConfig` changes only through the `PlatformAdminCap` setters.
 /// Sized by the workspace cost model (`docs/economics/COST_MODEL.md`, decision D57, 2026-10-19).
+/// The default commission rate: 20 basis points (0.2 %).
 const DEFAULT_COMMISSION_BPS: u64 = 20;
+/// The default commission floor: 0.0005 SUI (500 000 MIST) per paid mint.
 const DEFAULT_MIN_COMMISSION_MIST: u64 = 500_000;
+/// The default one-off fee to make a gate free: 1 SUI (10^9 MIST).
 const DEFAULT_FREE_GATE_FEE_MIST: u64 = 1_000_000_000;
 
 /// Capability authorising updates to `PlatformConfig`.
@@ -394,8 +398,10 @@ public struct PlatformConfigUpdatedEvent has copy, drop {
 /// - `PlatformConfig` shared object (treasury = publisher; commission 20 bps with a 0.0005 SUI
 ///   floor; free-gate fee 1 SUI)
 fun init(otw: ACCESS_GATE, ctx: &mut TxContext) {
+    // The one-time witness proves this is the publish transaction; claiming it gives the `Publisher` that `display::new` requires.
     let publisher = package::claim(otw, ctx);
 
+    // Wallet display: the three standard fields read the NFT's own `name`, `description` and `image_url`. `update_version` publishes the change.
     let mut sb_display = display::new<SoulboundAccessNFT>(&publisher, ctx);
     sb_display.add(b"name".to_string(), b"{name}".to_string());
     sb_display.add(b"description".to_string(), b"{description}".to_string());
@@ -412,6 +418,7 @@ fun init(otw: ACCESS_GATE, ctx: &mut TxContext) {
 
     transfer::public_transfer(publisher, ctx.sender());
 
+    // The publisher holds platform governance and is the first treasury; both can be changed later (`set_platform_treasury`).
     transfer::public_transfer(PlatformAdminCap { id: object::new(ctx) }, ctx.sender());
     transfer::share_object(PlatformConfig {
         id: object::new(ctx),
@@ -608,9 +615,11 @@ public fun purchase(
     ctx: &mut TxContext,
 ) {
     check_version(platform);
+    // A paused gate sells nothing, whatever its policy says; the policy only extends the pause to `consume` and decryption.
     assert!(!gate.paused, E_PAUSED);
     assert!(payment.value() >= gate.price_mist, E_INSUFFICIENT_PAYMENT);
 
+    // Split the payment exactly: commission to the treasury, the rest of the price to the operator, the overpayment back to the buyer.
     let commission = gate_commission_mist(gate, platform);
     if (commission > 0) {
         transfer::public_transfer(payment.split(commission, ctx), platform.treasury);
@@ -657,6 +666,8 @@ fun refund_or_destroy(payment: Coin<SUI>, ctx: &TxContext) {
     else payment.destroy_zero()
 }
 
+/// Mint the gate's NFT flavour (soulbound or transferable, unlimited or single-use, with the gate's display defaults), emit `AccessMintedEvent`
+/// and send it to `recipient`. Callers have already checked the version, the payment and the gate's state.
 fun mint_and_transfer(gate: &Gate, recipient: address, commission_mist: u64, ctx: &mut TxContext) {
     let gate_id = object::id(gate);
     let data = AccessData {
@@ -718,10 +729,12 @@ public fun gate_commission_mist(gate: &Gate, platform: &PlatformConfig): u64 {
 /// Computed in u128, so no price can overflow; the result is always ≤ `price_mist`.
 public fun commission_for_price(price_mist: u64, terms: &CommissionTerms): u64 {
     if (price_mist == 0) return 0;
+    // Everything is computed in u128 so that `price × bps` cannot overflow a u64.
     let denominator = BPS_DENOMINATOR as u128;
     let share = (price_mist as u128) * (terms.bps as u128) / denominator;
     let cap = (price_mist as u128) * (MAX_COMMISSION_BPS as u128) / denominator;
     let floor = terms.min_mist as u128;
+    // The larger of the percentage and the floor, then the cap: the cap always wins, so the commission never exceeds 10 % of the price.
     let commission = if (share > floor) share else floor;
     (if (commission > cap) cap else commission) as u64
 }
@@ -729,13 +742,16 @@ public fun commission_for_price(price_mist: u64, terms: &CommissionTerms): u64 {
 /// The lowest price a paid gate may have: 10 × the minimum commission (so that floor never exceeds
 /// the 10% cap), and at least 1 MIST.
 public fun min_paid_price_mist(platform: &PlatformConfig): u64 {
+    // The smallest price whose 10 % cap still covers the floor: floor × 10000 / 1000, rounded up.
     let min = ((platform.min_commission_mist as u128) * (BPS_DENOMINATOR as u128)
         + (MAX_COMMISSION_BPS as u128) - 1) / (MAX_COMMISSION_BPS as u128);
+    // A floor of 0 would allow a price of 0 through `create_gate`; free gates have their own path, so the minimum is at least 1 MIST. The u64 ceiling is a guard for a huge floor.
     if (min == 0) 1
     else if (min > 18_446_744_073_709_551_615) 18_446_744_073_709_551_615
     else min as u64
 }
 
+/// The access variant a new NFT carries: an unlimited pass when `default_uses` is 0, otherwise single-use with that many uses.
 fun new_variant(default_uses: u64): AccessVariant {
     if (default_uses == 0) {
         AccessVariant::UnlimitedPass
@@ -806,13 +822,16 @@ fun consume_data(
     ts: u64,
     consumer: address,
 ): bool {
+    // The nonce is the verifier's challenge: too short and it is no replay guard.
     assert!(vector::length(&nonce) >= MIN_NONCE_LENGTH, E_INVALID_NONCE);
+    // The NFT must belong to the gate it is consumed against, or one gate's pass could be spent as another's.
     assert!(data.gate_id == object::id(gate), E_WRONG_GATE);
     assert!(!(gate.paused && gate.policy.pause_blocks_access), E_PAUSED);
     let gate_id = data.gate_id;
     let auto_burn = gate.auto_burn_at_zero;
     match (&mut data.variant) {
         AccessVariant::SingleUse { uses_remaining } => {
+            // An exhausted receipt (auto-burn off) stays owned but can no longer be spent.
             assert!(*uses_remaining > 0, E_NO_USES_REMAINING);
             *uses_remaining = *uses_remaining - 1;
             let after = *uses_remaining;
@@ -852,6 +871,7 @@ public fun burn_soulbound(nft: SoulboundAccessNFT, ctx: &TxContext) {
     id.delete();
 }
 
+/// Unpack and drop an `AccessData` (it has no `drop`, so it must be destructured explicitly when its NFT is deleted).
 fun destroy_data(data: AccessData) {
     let AccessData { gate_id: _, variant: _, minted_epoch: _ } = data;
 }
@@ -892,6 +912,7 @@ public fun make_gate_immutable(
 ) {
     check_version(platform);
     assert_admin_mutable(&cap, gate);
+    // The gate's own policy decides two things at freeze: whether a paused gate may be frozen, and whether the commission terms are snapshotted.
     if (gate.policy.freeze_requires_unpaused) assert!(!gate.paused, E_FREEZE_WHILE_PAUSED);
     if (gate.policy.lock_commission_on_freeze) {
         gate.locked_commission = option::some(commission_terms(platform));
@@ -1079,6 +1100,7 @@ public fun set_free_gate_fee_mist(
     emit_platform_updated(config);
 }
 
+/// Emit `PlatformConfigUpdatedEvent` with the configuration as it now stands (every platform setter calls it last).
 fun emit_platform_updated(config: &PlatformConfig) {
     event::emit(PlatformConfigUpdatedEvent {
         treasury: config.treasury,
@@ -1114,6 +1136,7 @@ public fun is_valid_for_soulbound(nft: &SoulboundAccessNFT, gate: &Gate): bool {
     nft.data.gate_id == object::id(gate)
 }
 
+/// The uses left in an `AccessData`: `some(n)` for a single-use variant, `none` for an unlimited pass.
 fun data_uses_remaining(data: &AccessData): Option<u64> {
     match (&data.variant) {
         AccessVariant::SingleUse { uses_remaining } => option::some(*uses_remaining),
@@ -1163,14 +1186,18 @@ public fun gate_locked_commission(gate: &Gate): Option<CommissionTerms> { gate.l
 /// True once the free-gate fee has been paid for this gate (its price may then be 0).
 public fun gate_free_fee_paid(gate: &Gate): bool { gate.free_fee_paid }
 
-/// `GatePolicy` field accessors (for PTBs / other packages holding a policy value).
+/// `GatePolicy` field accessor (for PTBs / other packages holding a policy value): `freeze_requires_unpaused`.
 public fun policy_freeze_requires_unpaused(p: &GatePolicy): bool { p.freeze_requires_unpaused }
+/// `GatePolicy` field accessor: `lock_commission_on_freeze`.
 public fun policy_lock_commission_on_freeze(p: &GatePolicy): bool { p.lock_commission_on_freeze }
+/// `GatePolicy` field accessor: `pause_blocks_decryption`.
 public fun policy_pause_blocks_decryption(p: &GatePolicy): bool { p.pause_blocks_decryption }
+/// `GatePolicy` field accessor: `pause_blocks_access`.
 public fun policy_pause_blocks_access(p: &GatePolicy): bool { p.pause_blocks_access }
 
-/// `CommissionTerms` field accessors.
+/// `CommissionTerms` field accessor: the rate in basis points.
 public fun terms_bps(t: &CommissionTerms): u64 { t.bps }
+/// `CommissionTerms` field accessor: the floor in MIST.
 public fun terms_min_mist(t: &CommissionTerms): u64 { t.min_mist }
 
 /// Object ID of the `AdminCap` authorised over this gate.
@@ -1217,6 +1244,7 @@ public fun new_admin_cap_for_testing(gate: &Gate, ctx: &mut TxContext): AdminCap
 }
 
 #[test_only]
+/// Destroy an `AdminCap` made by `new_admin_cap_for_testing`, so a test does not leave a value without `drop` behind.
 public fun burn_admin_cap_for_testing(cap: AdminCap) {
     let AdminCap { id, gate_id: _ } = cap;
     id.delete();
@@ -1277,6 +1305,7 @@ public fun new_platform_admin_cap_for_testing(ctx: &mut TxContext): PlatformAdmi
 }
 
 #[test_only]
+/// Destroy a `PlatformAdminCap` made by `new_platform_admin_cap_for_testing`.
 public fun burn_platform_admin_cap_for_testing(cap: PlatformAdminCap) {
     let PlatformAdminCap { id } = cap;
     id.delete();

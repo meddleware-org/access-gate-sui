@@ -96,6 +96,31 @@ commission, and version gating (every gated function aborts with `E_WRONG_VERSIO
 version; `migrate` moves forward only). Every abort code has an `expected_failure` test — keep it that way for new
 entries/branches.
 
+## Commands
+
+```bash
+sui move build --build-env testnet --lint --warnings-are-errors   # what CI builds
+sui move test --build-env testnet --coverage && sui move coverage summary   # 97 tests; every module must report 100 %
+bash tests/scripts/make_immutable_test.sh && bash tests/scripts/publish_guard_test.sh && bash tests/scripts/transfer_test.sh   # the script tests
+```
+
+Release: bump `package.json`, push, tag `v<version>`; `npm-publish.yml` re-runs the Move CI on the tagged commit and publishes `Published.toml`, `deployments.json`, the sources and the docs with npm trusted publishing.
+Commit messages: one short line, no body, no trailer.
+
+## Gotchas
+
+- **The two version numbers differ.** `package.json` (the npm release, currently 0.0.13) and `Move.toml` (`version = "0.0.9"`, the Move package) are separate; only the on-chain `VERSION` constant in the module gates anything.
+- **The testnet package was upgraded in place** (version 2, 2026-10-24): types and events keep the original id `0xd7ddaa94…`, calls go to the latest `published-at` in `Published.toml`. A fresh publish (`--replace-published`) changes every id.
+- **Comments are free; code is not.** A documentation pass must leave the compiled bytecode identical: `sui move build` and compare `build/access_gate/bytecode_modules/*.mv` before and after.
+- **`build/`, `traces/`, `Pub.*.toml` and `Published.toml.*.bak` are local files** (ignored); `Published.toml` itself is committed and written by Sui.
+- **The scripts never switch the active Sui env.** They refuse unless it already is the target network, and mainnet needs `MAINNET_CONFIRM=1` and `EXPECTED_SIGNER`.
+- **There is no `mw-audit-gate`**: the package has no npm dependencies; CI is the Move CI.
+
+## Related
+
+- The audit: [`docs/audit/access-gate-sui-audit.md`](docs/audit/access-gate-sui-audit.md); custody lifecycle: [`CUSTODY.md`](CUSTODY.md); how to propose a change: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- Consumers: `access-gate-client` (generates its `deployments` from `Published.toml` and `deployments.json`), `sealed-storage-sui` (a git dependency pinned to a commit), the access-gate gateways (they mirror the ABI), and the `docs-site` and `dev-site` (which read `docs/onchain/`).
+
 ## Working rules
 
 - Keep it dependency-free (only Sui framework). Generality is the point.

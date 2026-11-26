@@ -10,6 +10,8 @@
   AUDIT_TEMPLATE_OPS.md (2026-10-08) + AUDIT_TEMPLATE_TS.md (2026-10-08, npm-package rows only — the
   package ships no TypeScript) + AUDIT_TEMPLATE_SUI_CLIENT.md (2026-10-08, applied only to the
   `publish.sh --create-gate` PTB)
+  - **Added 2026-11-26 (Part B documentation pass):** AUDIT_TEMPLATE_DOCS.md (2026-11-20); AUDIT_TEMPLATE_RFC.md (2026-11-19), partial: JSON, TOML, BCS and the Sui Display convention;
+    AUDIT_TEMPLATE_IOP.md (2026-11-19), partial: public API, versioning, the toolchain dependencies; AUDIT_TEMPLATE_PRIV.md (2026-11-20), partial: nothing is stored, addresses on chain are public.
 **Package:** `access_gate` `Move.toml` 0.0.9 (npm 0.0.11); edition 2024; framework rev `b0535f1f3a3310e71790e90d8ae4e8ca840c897e`
   (`Move.lock`, testnet and localnet)
 **Deployment status:**
@@ -35,6 +37,9 @@ npm `@meddleware/access-gate-sui` 0.0.6 was published 2026-10-09T12:45Z (tag `v0
 (2026-10-02) carried the earlier, stale audit and remains on the registry (F43). Checked 2026-10-18: 0.0.6 is
 still `latest` (no newer release; `main` has only audit commits since the tag, `83dbf25`), SLSA v1 provenance present.
 Consumers: `@meddleware/access-gate-client` 0.0.9 pins `0.0.6` exactly (devDependency); the docs and dev sites depend on `^0.0.6`.
+*(Current, 2026-11-26: npm **`0.0.13` is `latest`** (tag `v0.0.13` = `4c5f9de`); one commit since the tag, `be69970` (CLAUDE.md and AGENTS.md), no source change. The tarball is 15 files, 120.6 kB
+unpacked, 36.2 kB packed (`npm pack --dry-run`). Consumers: `access-gate-client` pins `0.0.11` exactly, and `docs-site` and `dev-site` depend on `^0.0.12`; `sealed-storage-sui` depends on a pinned git commit.
+`Move.toml` is still `0.0.9`; npm is a separate number. No open Dependabot pull request. The testnet package is at version 2 (above), unchanged since 2026-10-24.)*
 **Review date:** 2026-09-18 (first pass) · relocated 2026-09-28 · re-verified 2026-10-03 · **re-verified 2026-10-09** · release status 2026-10-18; 0.0.11 released 2026-10-30 (Point documentation links at the machine zone (ADR-0005)); frontend-wave delta review 2026-11-01 (real review of the 2026-10-19 → 2026-11-01 changes; see the delta section)
 **Reviewer:** Internal review (Move contract reviewer)
 **Severity ceiling:** High — the package moves SUI on every paid mint (price, commission, fees) and
@@ -44,6 +49,19 @@ Consumers: `@meddleware/access-gate-client` 0.0.9 pins `0.0.6` exactly (devDepen
   are resolved.
 **Status:** re-verified 2026-10-09 (fifth pass: the 0.0.6 fixes verified against the source, the tests, the
   scripts, the docs and the live republish)
+
+**Front matter (DOCS, RFC, IOP and PRIV lenses, added 2026-11-26):**
+
+| Field | Value |
+| --- | --- |
+| Documentation status | ledger (workspace `docs/audit/DOCS_LEDGER.tsv`): 33 tracked files, 25 done (23 measured against the thresholds), 8 excluded (the lockfiles, `LICENSE` and the generated on-chain pages), 0 pending, 0 fu (2026-11-26 pass) |
+| Required documents | README, CHANGELOG, SECURITY, CONTRIBUTING (added 2026-11-26), LICENSE (0BSD), CLAUDE.md, AGENTS.md, CUSTODY.md: all present |
+| Doc lints | `check-docs.mjs` (workspace) is the gate; the Move compiler has no missing-docs lint, so every `///` is checked there. A documentation pass must leave the compiled bytecode identical (CLAUDE.md, Gotchas) |
+| Standards spoken | BCS (the Move binary encoding) — the event and object layouts, consumed by the clients; the Sui Display convention (`name`, `description`, `image_url`) — wallet rendering of both NFT types; JSON (RFC 8259) — `deployments.json`; TOML — `Move.toml` and `Published.toml` (written by Sui); semantic versioning — npm; SPDX `0BSD`, Sigstore / SLSA — as the other packages. Sui's multisig and `0x2::package` upgrade and `make_immutable` are Sui-specific, not standards |
+| Deviations | none |
+| Drafts relied on | none |
+| Data a person can take away | none held by the package. Gates and passes are on-chain objects the owner already controls; the custody scripts take no data |
+| Personal data | none held. Events carry wallet addresses (`creator`, `recipient`, `consumer`), which are public chain data; the legal register's question on wallet addresses (H4) applies, and the ledger cannot erase them |
 
 **CLI tools:** sui **1.81.0**, pinned in `move-ci.yml` via `suiup@v0.0.14` (sha256-pinned) and, since
   0.0.6, a sha256 check of the installed `sui` binary itself (`npm-publish.yml` runs `move-ci.yml` as its
@@ -112,7 +130,7 @@ immutable. This pass re-verified every finding against that code:
   check the expected signer and the balance, verify the burn, and re-read ownership after a transfer.
 - **F44** — the `sui` binary is checksum-pinned, and CI builds with lints as errors.
 
-**Dispositions (49 findings):** RESOLVED 34 · Positive 7 · ADJUDICATED 3 · MITIGATED 1 · ACCEPTED-RISK 2 ·
+**Dispositions (51 findings, as of 2026-11-26):** RESOLVED 35 (adds F51) · Positive 8 (adds F50) · ADJUDICATED 3 · MITIGATED 1 · ACCEPTED-RISK 2 ·
 DEFERRED 2 (F2, F3, mainnet-blocked).
 
 **Open items, most important first (both mainnet-blocked):**
@@ -1025,6 +1043,28 @@ Scope: the changes since the last substantive entry of this audit: 0.0.11 (2026-
 **Severity:** Positive
 **Evidence:** all 97 Move tests pass on the 0.0.11 source; the published `Published.toml` is the record the clients generate from (the generated ids in access-gate-client 0.0.13 and sealed-storage-client 0.0.26 match it).
 
+### Part B documentation pass (2026-11-26)
+
+Scope: every tracked file read against the workspace's `docs/operations/DOCUMENTATION_STANDARD.md` and annotated (Part B Phase 1, the fifteenth repository, the first of the Move packages); the DOCS, RFC,
+IOP and PRIV lenses applied for the first time. Before and after editing: `sui move build --build-env testnet --lint --warnings-are-errors`, `sui move test --build-env testnet --coverage` (97 passed,
+module coverage 100.00 %), the three offline script tests and shellcheck (`-x -P SCRIPTDIR`) passed. **The compiled bytecode is identical** (`access_gate.mv` sha256 `0ec79380…986f60`, before and after:
+the Move build leaves the tests out, so the test module's diff was checked as comment-only separately), and the diff of every other file is comment-only once full-line comments are removed, except the
+documents. No defect was found in the code.
+
+### F51 — Documentation drift found by the documentation pass
+**Severity:** Low   **Disposition:** RESOLVED (2026-11-26, unreleased)
+**Where:** `docs/onchain/api-reference.md` (published to the docs and dev sites), `SECURITY.md`, `sources/access_gate.move` (the doc of `E_ZERO_ADDRESS`), `README.md`, this audit.
+**Issue:** (1) since the 2026-10-24 upgrade (OQ12) `E_ZERO_ADDRESS` (9) also refuses a zero payment recipient in `create_gate`, `create_free_gate` and `set_payment_recipient`, but the API reference's
+abort table, its function rows, `SECURITY.md` invariant 4 and the constant's own doc comment still said only "platform treasury"; (2) the API reference named the original package id as "the" testnet package
+without saying the package is at version 2 and that calls go to the latest `published-at`, and its events table omitted `PlatformMigratedEvent`; (3) the README said 85 tests (97); (4) there was no
+`CONTRIBUTING.md`, no README Development section, and CLAUDE.md lacked Commands, Gotchas and Related; (5) the audit's counts line stopped at F49 (F50 exists), its header gave npm 0.0.11, and `Move.toml`
+(0.0.9) and npm (0.0.13) differ without a note; (6) the test module's 115 declarations and 13 declarations of the module (constants, private helpers and accessors) had no doc comments, and `dependabot.yml` carries the fleet template's
+`typescript` ignore rule although the package has no TypeScript dependency (kept, and now said so).
+**Impact:** none on the on-chain code. An integrator reading the published reference would not learn that a zero payment recipient aborts, a doc-comment in the source disagreed with its own tests, and the
+npm package ships `docs/onchain/` and `SECURITY.md`, so the stale text is in 0.0.13 until the next release.
+**Remediation / evidence:** the facts are checked against the source and the tests (`test_create_gate_zero_payment_recipient_aborts` and the two siblings) and against `Published.toml`; the documents
+and the constant's doc comment are corrected; every declaration is documented. The corrected docs ship with the next npm release (Phase 5; the module and its bytecode do not change).
+
 ### Delta notes
 - **A11Y lens:** Move package: not triggered.
 - **Supply chain:** published through the tag-gated trusted-publisher workflow with provenance (unchanged); Dependabot configuration present.
@@ -1215,6 +1255,50 @@ separately.
 
 ---
 
+### B.DOCS-1 Ledger state
+
+33 tracked files: 25 done (23 measured against the thresholds), 8 excluded (2 lockfiles, licence text, the 5 generated pages under `docs/onchain/`), 0 pending, 0 `fu:` rows (2026-11-26, commit recorded in the ledger). Gate: `node scripts/check-docs.mjs --report access-gate-sui` gives 23 measured, 23 meeting the standard, header 100 %, declaration docs 100 %, comment ratio 0.27, no TODOs, no broken links.
+
+### B.DOCS-2 Commands run
+
+Every command in the README's Development section, CLAUDE.md's Commands section and CONTRIBUTING.md was run on 2026-11-26 and gave what the documents say: the lint-as-error build, `sui move test`
+(97 passed) with `--coverage` and `sui move coverage summary` (100.00 %), the three script tests, shellcheck, and `npm pack --dry-run` (15 files).
+
+### B.DOCS-3 Generated documentation
+
+`docs/INTEROP.md` is not present in this repository (the package has no interface beyond the Move ABI, which `docs/onchain/api-reference.md` documents). `Published.toml` is written by Sui and
+`deployments.json` by `scripts/publish.sh`; neither is edited by hand.
+
+### B.RFC-1 Standards inventory
+
+| Interface | Standard (and version) | Role | Where | Conformance evidence | Deviation |
+| --- | --- | --- | --- | --- | --- |
+| Object and event layouts | BCS (the Move binary encoding) | produces | `sources/access_gate.move` | the clients' decoders and the live drift suite in `access-gate-client` | — |
+| NFT display | the Sui Display convention (`name`, `description`, `image_url`) | produces | `init` | `test_init_creates_platform_objects` | a Sui convention, not an open standard |
+| Deployment record | JSON (RFC 8259) | produces | `scripts/publish.sh` (`jq`) | the clients generate from it | — |
+| Package manifest | TOML | consumes and produces | `Move.toml`, `Published.toml` | the Move build | — |
+| Release versions | semantic versioning | produces | `package.json` | the tag-version check in `npm-publish.yml` | patch-only until mainnet (workspace policy) |
+| Provenance | Sigstore / SLSA (npm provenance) | consumes | `npm-publish.yml` | `dist.attestations` on npm | — |
+
+### B.IOP-1 Export and exit drill
+
+Not applicable: the package holds no data. Gates and passes are objects the owner controls on-chain; the contract is public (Move source and ABI), so any other client can build gates, sell and verify
+passes. A successor operator can publish the same source (0BSD) as a fresh package (`publish.sh`).
+
+### B.IOP-2 Exit register entries
+
+npm (publication), GitHub Actions (CI) and the Sui toolchain (the CLI and its installer `suiup`, both pinned by sha256 in `move-ci.yml`). At run time the chain is the only dependency; there is no service to leave.
+
+### B.IOP-3 API stability
+
+The public API is the module's `public` functions, events and abort codes (`docs/onchain/api-reference.md`). A published package version is immutable and upgrades must stay compatible; a change of
+meaning is a fresh package (F14, F31), announced in `CHANGELOG.md` and the audit's deployment table. npm versioning is patch-only until mainnet.
+
+### B.PRIV-1 / B.PRIV-2 / B.PRIV-3 Privacy inventories
+
+Personal data: none held by the package. The on-chain events carry wallet addresses (`creator`, `recipient`, `consumer`), which are public chain data and cannot be erased; the legal register's question on
+wallet addresses and erasure (H4) applies. Nothing is stored in a browser or on disk by the package, and there is no analytics or logging. Recorded 2026-11-26.
+
 ## Section C — Test-coverage & hermetic/live split
 
 ### C.1 Coverage grade — A (94/94 on sui 1.81.0; 100.00% module coverage)
@@ -1396,6 +1480,21 @@ tests, against the real contract (not a self-compared vector).
 | TS-M8 | holds (`npm ci`, audit gate, no shared deps) |
 | TS-M1…M6 | N/A (no TypeScript) |
 | TS-M9 | N/A (no dependencies, no `@mysten/*` peers) |
+
+**Lens baselines (DOCS, RFC, IOP, PRIV), first recorded 2026-11-26:**
+
+| ID | Holds? | Evidence |
+| --- | --- | --- |
+| DOCS-M1 | yes (all documents; 0BSD; CHANGELOG with an Unreleased section) | B.DOCS-1 |
+| DOCS-M2 | yes (every file's header and every declaration documented; ledger rows done; bytecode unchanged) | `check-docs.mjs --report access-gate-sui` |
+| DOCS-M3 | yes (the two version numbers, the in-place upgrade and the bytecode rule are in CLAUDE.md) | CLAUDE.md |
+| DOCS-M4 | yes (commands run, links resolve, ids exist) | B.DOCS-2 |
+| DOCS-M5 | yes (no TODO, FIXME, XXX or HACK) | `check-docs.mjs` |
+| DOCS-M6 | yes (CLAUDE.md, SECURITY.md and the API reference verified against the source, F51; AGENTS.md points to CLAUDE.md) | this pass |
+| DOCS-M7 | yes (no secrets or private data; the ids are public chain ids) | inspection |
+| RFC-M1 to RFC-M7 | yes where they apply (B.RFC-1); M5 is the hosts', not a package's | B.RFC-1 |
+| IOP-M3, IOP-M5 | yes (B.IOP-3; no data, no ads, no tracking); IOP-M1, M2, M4, M6, M7: not applicable (no data, no service) | B.IOP-1 to 3 |
+| PRIV-M1 to PRIV-M8 | yes for the package; wallet addresses on chain are public and noted for the legal register | B.PRIV |
 
 ## Implementation suggestions (SHOULD / MAY)
 
@@ -1608,6 +1707,12 @@ tests, against the real contract (not a self-compared vector).
   - **Not exercised:** a mainnet publication; the live `0xd7ddaa94…` caps (deliberately); `transfer-platform-authority.sh` without `--include-upgrade-cap`; a threshold below the number of members (the rehearsal used 2-of-2).
 - 2026-11-01 — frontend-wave delta review of 0.0.11: read the 10-30 release diff (no source change) and re-ran the gates (see the delta section); recorded F50 as Positive. The release tool's bare "re-verified" mark was reworded to "released". `**Template:**` dates reconciled to the 2026-11-01 registry with no disposition change.
 - 2026-11-07 — mainnet-readiness sweep (delta; no Move source change since the 2026-10-24 upgrade). Ran `sui move test --coverage --build-env testnet` with sui 1.81.0: **97 tests pass, `access_gate` module coverage 100.00%** (the earlier "100%" claims came from the review sandbox and were not a gate). CI now enforces both: `move-ci.yml` runs the tests with `--coverage` and fails if any module is below 100% (`sui move coverage summary` parsed), next to the existing `--lint --warnings-are-errors` build. Header and deployment table corrected for the 2026-10-24 version-2 upgrade (`0x0849ea3c…`) and the current package/npm versions. Read the diff since the last full pass (`7906954..HEAD`): the fee-default change (D57; takes effect only at a mainnet `init`), the `E_ZERO_ADDRESS` refusals in `share_new_gate` and `set_payment_recipient`, their tests — consistent with F-ids and OQ12. **Open before the first mainnet publish (irreversible after the UpgradeCap burn):** OQ20 (ceilings for `min_commission_mist`/`free_gate_fee_mist`, recommendation recorded) is FU-0023 and OQ9 (snapshot `auto_burn_at_zero` per NFT) is FU-0024; both are maintainer decisions. GAP I11 (cap custody) is closed only by the mainnet custody steps (FU-0002, FU-0004). The mainnet publish, transfer and burn steps are FU-0001 to FU-0004 and `docs/operations/MAINNET_PUBLISH.md`. Not done: Move Prover or fuzzing (no Prover specs exist; recorded as a gap, not attempted).
+- 2026-11-26 — Part B documentation pass and first application of the DOCS, RFC, IOP and PRIV lenses (above, "Part B documentation pass"). Baseline before editing: the lint-as-error build, 97 tests with
+  coverage 100.00 %, the three script tests and shellcheck; the bytecode hash recorded. Every tracked file annotated to the documentation standard (headers; a doc comment on every declaration of the module
+  and its tests; a reason beside each statement group); `CONTRIBUTING.md` added; README Development section; CLAUDE.md Commands, Gotchas and Related; the API reference, `SECURITY.md` and the doc of
+  `E_ZERO_ADDRESS` corrected for the OQ12 zero-recipient refusal. Found and fixed **F51** (documentation drift). Re-run after editing: the same commands, all passing, the bytecode identical, the diff
+  proven comment-only outside the documents. Verified live: npm `0.0.13` latest, tag `v0.0.13` = `4c5f9de`, consumers read from their manifests, no open Dependabot pull request. No defect found in
+  the code. Counts: F1 to F51.
 
 ## Pre-save consistency checklist (this pass)
 
@@ -1630,3 +1735,5 @@ tests, against the real contract (not a self-compared vector).
 - [x] 2026-10-22 (testnet rehearsal): F49 added (RESOLVED); the OQ21 and C.2 Section D boxes ticked with digests; counts 49 findings (RESOLVED 34); log entry added.
 - 2026-10-24 — OQ12 implemented: `create_gate`, `create_free_gate` (via `share_new_gate`) and `set_payment_recipient` abort `E_ZERO_ADDRESS` (9) on `@0x0`; three expected-failure tests; 97 Move tests pass. Body-only, upgrade-compatible; ships as 0.0.10 with the testnet upgrade in release wave R1.
 - 2026-10-24 — OQ12 scope (D79): the testnet upgrade kept `VERSION = 1`, so `migrate` cannot retire v1; `E_ZERO_ADDRESS` binds callers of the latest published-at (`0x0849ea3c…`, every first-party client since access-gate-client 0.0.12) only. Accepted (the rule protects only the caller's own gate); the next behaviour-changing upgrade bumps `VERSION` and migrates.
+- [x] 2026-11-26: Template line cites DOCS, RFC, IOP and PRIV with their registry dates; their front-matter fields, Section B subsections and MUST rows added; F51 recorded in the findings and the log;
+  the counts line (51 findings), the header facts and the consumers current.

@@ -7,7 +7,8 @@ title: Access Gate — on-chain API reference
 Module `access_gate::access_gate` (`sources/access_gate.move`), Move 2024. All functions are
 `public` (callable from PTBs and other packages); there are no `entry`-only functions.
 
-Testnet package `0xd7ddaa94b74330979b2b618fc81206d160a264f1c9ca148a77fa2144301388c9`,
+Testnet package `0xd7ddaa94b74330979b2b618fc81206d160a264f1c9ca148a77fa2144301388c9` (the original id: types and events keep it;
+the package was upgraded to version 2 on 2026-10-24, and transactions call the latest `published-at`, recorded in `Published.toml`),
 `PlatformConfig` `0x3f81489df58233d96798f34ad44de325e1b4df7e4d615affe72ca181969ee7b5`.
 
 ## Objects
@@ -47,8 +48,8 @@ commission_bps: 20, min_commission_mist: 500_000, free_gate_fee_mist: 1_000_000_
 | Function | Authority | Notes |
 | --- | --- | --- |
 | `default_gate_policy(): GatePolicy` / `new_gate_policy(freeze_requires_unpaused, lock_commission_on_freeze, pause_blocks_decryption, pause_blocks_access): GatePolicy` | — | Build the policy passed to `create_gate` / `create_free_gate` (in a PTB, use the result). |
-| `create_gate(platform: &PlatformConfig, price_mist, payment_recipient, default_uses, soulbound, auto_burn_at_zero, nft_name, nft_image_url, nft_description, policy: GatePolicy, ctx)` | anyone | Paid gate. Aborts 11 if `price_mist < min_paid_price_mist(platform)` (so also for 0). Shares the `Gate`; transfers a bound `AdminCap` to the sender; emits `GateCreatedEvent`. |
-| `create_free_gate(platform, payment: Coin<SUI>, payment_recipient, default_uses, soulbound, auto_burn_at_zero, nft_name, nft_image_url, nft_description, policy, ctx)` | anyone | Free gate (price 0). Pays `free_gate_fee_mist` from `payment` to the treasury (aborts 2 if short; excess refunded). |
+| `create_gate(platform: &PlatformConfig, price_mist, payment_recipient, default_uses, soulbound, auto_burn_at_zero, nft_name, nft_image_url, nft_description, policy: GatePolicy, ctx)` | anyone | Paid gate. Aborts 11 if `price_mist < min_paid_price_mist(platform)` (so also for 0), 9 if `payment_recipient` is `@0x0`. Shares the `Gate`; transfers a bound `AdminCap` to the sender; emits `GateCreatedEvent`. |
+| `create_free_gate(platform, payment: Coin<SUI>, payment_recipient, default_uses, soulbound, auto_burn_at_zero, nft_name, nft_image_url, nft_description, policy, ctx)` | anyone | Free gate (price 0). Pays `free_gate_fee_mist` from `payment` to the treasury (aborts 2 if short; excess refunded; aborts 9 if `payment_recipient` is `@0x0`). |
 | `purchase(gate: &Gate, platform: &PlatformConfig, payment: Coin<SUI>, ctx)` | anyone | Aborts 1 if paused, 2 if underpaid. Commission (`gate_commission_mist`) → treasury; rest of the price → `payment_recipient`; overpayment refunded; mints to sender. |
 | `airdrop(cap: &AdminCap, gate: &Gate, platform: &PlatformConfig, payment: Coin<SUI>, recipient, ctx)` | `AdminCap` | Free for the recipient; the admin pays `gate_commission_mist` from `payment` (0 for a free gate; excess refunded). Aborts 5 on a foreign cap, 6 on a frozen gate, 2 if short. |
 | `consume(nft: AccessNFT, gate: &Gate, platform: &PlatformConfig, nonce: vector<u8>, ctx)` | NFT holder (by value) | Aborts 8 if `nonce` < 8 bytes, 5 if wrong gate, 1 if the gate is paused and its policy has `pause_blocks_access`, 3 on an unlimited pass, 4 at zero uses. Emits `AccessConsumedEvent`; deletes at zero if `auto_burn_at_zero` (read at consume time), else returns the NFT. |
@@ -57,7 +58,7 @@ commission_bps: 20, min_commission_mist: 500_000, free_gate_fee_mist: 1_000_000_
 | `assert_admin(cap: &AdminCap, gate: &Gate)` | — | Aborts 5 unless `cap.gate_id == id(gate)`. |
 | `set_price(cap, gate: &mut Gate, platform: &PlatformConfig, price_mist)` | `AdminCap` | 0 requires `free_fee_paid` (else 12 — use `make_gate_free`); a paid price must be ≥ `min_paid_price_mist` (else 11). Aborts 5 / 6 as below. |
 | `make_gate_free(cap, gate: &mut Gate, platform, payment: Coin<SUI>, ctx)` | `AdminCap` | Pays `free_gate_fee_mist` unless already paid (excess refunded), sets the price to 0, emits `GateMadeFreeEvent`. |
-| `set_payment_recipient` / `set_paused` / `set_default_uses` / `set_auto_burn_at_zero` / `set_nft_name` / `set_nft_image_url` / `set_nft_description` `(cap: &AdminCap, gate: &mut Gate, platform: &PlatformConfig, value)` | `AdminCap` | Abort 5 on a foreign cap, 6 on a frozen gate, 16 if `set_default_uses` would switch between unlimited (0) and single-use (N > 0). `soulbound` is fixed at creation (no setter). No events. |
+| `set_payment_recipient` / `set_paused` / `set_default_uses` / `set_auto_burn_at_zero` / `set_nft_name` / `set_nft_image_url` / `set_nft_description` `(cap: &AdminCap, gate: &mut Gate, platform: &PlatformConfig, value)` | `AdminCap` | Abort 5 on a foreign cap, 6 on a frozen gate, 9 if `set_payment_recipient` is given `@0x0`, 16 if `set_default_uses` would switch between unlimited (0) and single-use (N > 0). `soulbound` is fixed at creation (no setter). No events. |
 | `make_gate_immutable(cap: AdminCap, gate: &mut Gate, platform: &PlatformConfig, ctx)` | `AdminCap` (consumed) | Aborts 5 on a foreign cap, 10 if paused and the policy has `freeze_requires_unpaused`. With `lock_commission_on_freeze`, snapshots the platform terms into `locked_commission`. Sets `frozen`, emits `GateFrozenEvent`, deletes the cap. Irreversible. |
 | `set_platform_treasury(cap: &PlatformAdminCap, config, treasury)` | `PlatformAdminCap` | Aborts 9 on `@0x0`. |
 | `set_commission_bps(cap, config, bps)` | `PlatformAdminCap` | Aborts 7 above 1000 (10%). |
@@ -113,6 +114,7 @@ All events have `copy, drop`. Timestamps are `ctx.epoch_timestamp_ms()` (epoch s
 | `GateFrozenEvent` | `make_gate_immutable` | `gate_id`, `locked_commission` (`Option<CommissionTerms>`; `none` = follows the live terms), `timestamp_ms` |
 | `GateMadeFreeEvent` | `make_gate_free` | `gate_id`, `fee_paid_mist` (0 if already paid), `timestamp_ms` |
 | `PlatformConfigUpdatedEvent` | every platform setter | `treasury`, `commission_bps`, `min_commission_mist`, `free_gate_fee_mist` |
+| `PlatformMigratedEvent` | `migrate` | `from_version`, `to_version` |
 
 Gate setters other than `make_gate_free` emit no events; read the current `Gate` for configuration.
 
@@ -128,7 +130,7 @@ Gate setters other than `make_gate_free` emit no events; read the current `Gate`
 | 6 | `E_GATE_FROZEN` | Privileged operation on a frozen gate. |
 | 7 | `E_COMMISSION_TOO_HIGH` | `commission_bps` above 1000. |
 | 8 | `E_INVALID_NONCE` | `nonce` shorter than 8 bytes. |
-| 9 | `E_ZERO_ADDRESS` | Platform treasury set to `@0x0`. |
+| 9 | `E_ZERO_ADDRESS` | Platform treasury, or a gate's payment recipient (at `create_gate`, `create_free_gate` or `set_payment_recipient`), set to `@0x0`. |
 | 10 | `E_FREEZE_WHILE_PAUSED` | `make_gate_immutable` on a paused gate whose policy has `freeze_requires_unpaused`. |
 | 11 | `E_PRICE_TOO_LOW` | A paid price below `min_paid_price_mist` (or 0 via `create_gate`). |
 | 12 | `E_FREE_FEE_UNPAID` | `set_price(0)` before the free-gate fee is paid. |

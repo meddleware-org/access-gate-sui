@@ -53,9 +53,12 @@
 # -----------------------------------------------------------------------------
 set -euo pipefail
 
+# log <message...>: a UTC-timestamped line on stderr, so stdout stays free for machine-readable output.
 log() { echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*" >&2; }
+# Name the failing line; with `set -e` any unchecked failure ends the run here.
 trap 'log "ERROR: publish.sh failed at line $LINENO (exit $?)."' ERR
 
+# The package root (the parent of scripts/), whatever directory the script is run from.
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Require explicit network argument.
@@ -69,6 +72,7 @@ case "$NETWORK" in
     localnet|testnet|mainnet) ;;
     *) log "ERROR: unknown network '${NETWORK}' (expected localnet|testnet|mainnet)."; exit 1 ;;
 esac
+# Flags default to empty (off); an unknown flag is an error below, never ignored.
 CREATE_GATE=""
 MAKE_IMMUTABLE=""
 REPLACE_PUBLISHED=""
@@ -81,6 +85,7 @@ for _arg in "${@:2}"; do
     esac
 done
 unset _arg
+# Gas budget in MIST (0.2 SUI by default) and the git-ignored record of this run's ids.
 GAS_BUDGET="${GAS_BUDGET:-200000000}"
 ENV_FILE="$PKG_DIR/.env.${NETWORK}"
 
@@ -129,6 +134,7 @@ if [ "$NETWORK" = "mainnet" ] && [ "${MAINNET_CONFIRM:-}" != "1" ]; then
     exit 78
 fi
 SIGNER="$(sui client active-address)"
+# norm_addr <0x...>: the address lower-cased and zero-padded to 64 hex digits, so two spellings of one address compare equal.
 norm_addr() { local h="${1#0x}"; printf '0x%064s' "${h,,}" | tr ' ' 0; }
 if [ -n "${EXPECTED_SIGNER:-}" ]; then
     [[ "$EXPECTED_SIGNER" =~ ^0x[0-9a-fA-F]{1,64}$ ]] || { log "ERROR: EXPECTED_SIGNER must be a 0x-prefixed address."; exit 1; }

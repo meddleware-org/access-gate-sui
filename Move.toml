@@ -1,13 +1,21 @@
+# The Move package manifest for access_gate: the generic NFT access-gate primitive (sources/access_gate.move). Build and test with `sui move build --build-env testnet`
+# and `sui move test --build-env testnet` (the CI commands are in .github/workflows/move-ci.yml).
 [package]
+# The Move language edition: 2024 (the syntax the module uses: method calls, `public struct`, enums and `match`).
 edition = "2024"
+# The package name; the module is `access_gate::access_gate` and the address is assigned when the package is published.
 name = "access_gate"
+# The Move package version (not the npm version in package.json, which is released separately).
 version = "0.0.9"
+# The licence, as everywhere in this project.
 license = "0BSD"
 # No `published-at`: the testnet publication of this source is recorded in Published.toml
 # (Sui >= 1.80) — package 0xd7ddaa94…88c9 (2026-10-09). Superseded: 0xa55789d7…6d41 (before the 0.0.6
 # policy-combination and pass-kind rules), 0x1a81ca17…eea4 (pre-version-gating) and 0x0bedd0b2…d20d (pre-policy source). Strays 0x692547ae…68bc and
 # 0x891cc27c…985c are unused test publishes whose UpgradeCaps were burned (see docs/audit, F14).
 
+# Empty: the Sui framework and the Move standard library are implicit dependencies (the build reports them as INCLUDING DEPENDENCY).
 [dependencies]
 
+# Empty: no named addresses are declared.
 [addresses]

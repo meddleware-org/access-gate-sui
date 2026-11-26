@@ -1,3 +1,5 @@
+# Files this repository never tracks: build output, the Sui client's keys and config, local deployment records, unsigned custody transactions and editor files.
+
 # Sui build artefacts
 build/
 
@@ -27,6 +29,7 @@ node_modules/
 
 # Unsigned custody transactions written by scripts/make-immutable.sh
 custody-out/
+# Backups of Published.toml that publish.sh --replace-published makes, and the files `sui move test --coverage` and the test tracer write.
 Published.toml.*.bak
 .coverage_map.mvcov
 traces/
