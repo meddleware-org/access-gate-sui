@@ -4,9 +4,9 @@
 # Objects transferred (IDs recorded by `publish.sh` in deployments.json `authorityObjects` (committed) and
 # .env.<network> — never discovered by guessing; deployments.json wins when both exist):
 #   - PlatformAdminCap   — authorises set_platform_treasury / set_commission_bps
-#   - Publisher          — required for future Display updates
-#   - Display<AccessNFT>
-#   - Display<SoulboundAccessNFT>
+#   - Publisher          — proves the package owns its types (future Display or policy objects)
+#   - DisplayCap<AccessNFT>, DisplayCap<SoulboundAccessNFT> — change how wallets render the passes (Display V2: the
+#     Display objects themselves are shared and need no transfer; scripts/create-displays.sh made them and the caps)
 #   - UpgradeCap         — ONLY when --include-upgrade-cap is passed (see below)
 #
 # UpgradeCap custody follows the release lifecycle in CUSTODY.md: publish, transfer the UpgradeCap
@@ -70,7 +70,7 @@ rec() {
   fi
 }
 for pair in platformAdminCap:ACCESS_GATE_PLATFORM_ADMIN_CAP_ID publisher:ACCESS_GATE_PUBLISHER_ID \
-            displayAccessNft:ACCESS_GATE_DISPLAY_ACCESS_NFT_ID displaySoulboundNft:ACCESS_GATE_DISPLAY_SOULBOUND_NFT_ID \
+            displayCapAccessNft:ACCESS_GATE_DISPLAY_CAP_ACCESS_NFT_ID displayCapSoulboundNft:ACCESS_GATE_DISPLAY_CAP_SOULBOUND_NFT_ID \
             upgradeCap:ACCESS_GATE_UPGRADE_CAP_ID; do
   value="$(rec "${pair%%:*}")"
   [[ -z "$value" ]] || printf -v "${pair##*:}" '%s' "$value"
@@ -163,10 +163,10 @@ verify_object() {
 
 verify_object "${ACCESS_GATE_PLATFORM_ADMIN_CAP_ID:-}" "PlatformAdminCap" "${PKG_LONG}::access_gate::PlatformAdminCap"
 verify_object "${ACCESS_GATE_PUBLISHER_ID:-}" "Publisher" "${FW}::package::Publisher" "$PKG_LONG"
-verify_object "${ACCESS_GATE_DISPLAY_ACCESS_NFT_ID:-}" "Display<AccessNFT>" "${FW}::display::Display<${PKG_LONG}::access_gate::AccessNFT>"
-verify_object "${ACCESS_GATE_DISPLAY_SOULBOUND_NFT_ID:-}" "Display<SoulboundAccessNFT>" "${FW}::display::Display<${PKG_LONG}::access_gate::SoulboundAccessNFT>"
-IDS=("${ACCESS_GATE_PLATFORM_ADMIN_CAP_ID}" "${ACCESS_GATE_PUBLISHER_ID}" "${ACCESS_GATE_DISPLAY_ACCESS_NFT_ID}" "${ACCESS_GATE_DISPLAY_SOULBOUND_NFT_ID}")
-LABELS=("PlatformAdminCap" "Publisher" "Display<AccessNFT>" "Display<SoulboundAccessNFT>")
+verify_object "${ACCESS_GATE_DISPLAY_CAP_ACCESS_NFT_ID:-}" "DisplayCap<AccessNFT>" "${FW}::display_registry::DisplayCap<${PKG_LONG}::access_gate::AccessNFT>"
+verify_object "${ACCESS_GATE_DISPLAY_CAP_SOULBOUND_NFT_ID:-}" "DisplayCap<SoulboundAccessNFT>" "${FW}::display_registry::DisplayCap<${PKG_LONG}::access_gate::SoulboundAccessNFT>"
+IDS=("${ACCESS_GATE_PLATFORM_ADMIN_CAP_ID}" "${ACCESS_GATE_PUBLISHER_ID}" "${ACCESS_GATE_DISPLAY_CAP_ACCESS_NFT_ID}" "${ACCESS_GATE_DISPLAY_CAP_SOULBOUND_NFT_ID}")
+LABELS=("PlatformAdminCap" "Publisher" "DisplayCap<AccessNFT>" "DisplayCap<SoulboundAccessNFT>")
 if [[ -n "$INCLUDE_UPGRADE_CAP" ]]; then
   echo "NOTE: the package stays upgradeable under multisig control until the multisig burns the"
   echo "      UpgradeCap with scripts/make-immutable.sh on the planned date (CUSTODY.md)."

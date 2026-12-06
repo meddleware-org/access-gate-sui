@@ -829,7 +829,7 @@ fun test_set_payment_recipient_zero_address_aborts() {
 // ── init defaults ─────────────────────────────────────────────────────────────────
 
 #[test]
-/// `init` creates the shared `PlatformConfig` with the documented defaults (20 bps, 0.0005 SUI floor, 1 SUI free-gate fee, minimum paid price 0.005 SUI) and gives the publisher the `PlatformAdminCap`, the `Publisher` and both `Display` objects.
+/// `init` creates the shared `PlatformConfig` with the documented defaults (20 bps, 0.0005 SUI floor, 1 SUI free-gate fee, minimum paid price 0.005 SUI) and gives the publisher the `PlatformAdminCap` and the `Publisher`; it creates no `Display` (V1 is retired by the framework; V2 is created after the publish).
 fun test_init_creates_platform_objects() {
     let mut s = ts::begin(CREATOR);
     access_gate::init_for_testing(s.ctx());
@@ -847,8 +847,8 @@ fun test_init_creates_platform_objects() {
 
     assert!(s.has_most_recent_for_sender<PlatformAdminCap>(), 2);
     assert!(s.has_most_recent_for_sender<Publisher>(), 3);
-    assert!(s.has_most_recent_for_sender<Display<AccessNFT>>(), 4);
-    assert!(s.has_most_recent_for_sender<Display<SoulboundAccessNFT>>(), 5);
+    assert!(!s.has_most_recent_for_sender<Display<AccessNFT>>(), 4);
+    assert!(!s.has_most_recent_for_sender<Display<SoulboundAccessNFT>>(), 5);
     let publisher = s.take_from_sender<Publisher>();
     assert!(publisher.from_module<ACCESS_GATE>(), 6);
     s.return_to_sender(publisher);

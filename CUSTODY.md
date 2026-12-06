@@ -10,8 +10,8 @@ mainnet), are dry runs by default, and ask for a typed confirmation before anyth
 | --- | --- | --- | --- |
 | `UpgradeCap` | publish | replacing the package code | the multisig, until it burns the cap on the planned date |
 | `PlatformAdminCap` | `init` | treasury address, commission, minimum price, free-gate fee, `migrate` | the multisig, permanently |
-| `Publisher` | `init` | future `Display` changes | the multisig, permanently |
-| `Display<AccessNFT>`, `Display<SoulboundAccessNFT>` | `init` | how wallets render passes | the multisig, permanently |
+| `Publisher` | `init` | proves the package owns its types (Display creation, future registry calls) | the multisig, permanently |
+| `DisplayCap<AccessNFT>`, `DisplayCap<SoulboundAccessNFT>` | `scripts/create-displays.sh`, right after the publish (Display V2; the `Display` objects are shared) | how wallets render passes | the multisig, permanently |
 
 A gate's `AdminCap` belongs to that gate's owner, not to the platform, and is outside this process.
 

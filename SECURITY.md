@@ -36,7 +36,7 @@ It does not cover:
   raised between preview and execution aborts instead of overcharging. This is a trust assumption about
   the platform authority (a multisig before mainnet, see `CUSTODY.md`), not a defect; there are no on-chain
   ceilings on these two values.
-- Operator key custody of the `PlatformAdminCap`, `Publisher`, `Display`, or `UpgradeCap` (these are
+- Operator key custody of the `PlatformAdminCap`, `Publisher`, `DisplayCap`, or `UpgradeCap` (these are
   deployment/operational decisions — see the audit's pre-mainnet gate)
 
 ## Security model (invariants)

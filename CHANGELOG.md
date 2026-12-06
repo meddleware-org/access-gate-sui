@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.0.16] - 2026-12-06
 
+### Fixed
+
+- **`init` aborted on Sui 1.85 (the mainnet protocol): it no longer creates the V1 `Display` objects.** `0x2::display::new` aborts since 1.85 ("Display V1 can no longer be created"). New `scripts/create-displays.sh` creates Display V2 (`0x2::display_registry`) and the `DisplayCap`s right after the publish (`publish.sh` calls it); `transfer-platform-authority.sh` moves the caps. `deployments.json` `authorityObjects` now has `displayCapAccessNft`, `displayCapSoulboundNft` (the shared `displayAccessNft`, `displaySoulboundNft` ids stay). The default publish gas budget is 3 SUI (the publish costs about 1 SUI).
+
 ### Changed
 
 - CI and the documentation move to Sui CLI 1.85.2 (`config/toolchain.env` in the workspace is the one source), and CI also builds against the mainnet framework (`--build-env mainnet`). Sui 1.85 added lints: `prefer_mut_tx_context` on `burn`, `burn_soulbound` and `make_gate_immutable` (kept as `&TxContext`, since `&mut` would change a public signature) and `self_transfer` on `share_new_gate` (the new gate's `AdminCap` goes to its creator by design), each suppressed with its reason. No behaviour change: 103 tests, coverage 100%.

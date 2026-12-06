@@ -36,7 +36,7 @@
 #   GATE_PAUSE_BLOCKS_DECRYPTION / GATE_PAUSE_BLOCKS_ACCESS
 #                          default false    (immutable GatePolicy flags; mainnet requires GATE_PAUSE_BLOCKS_ACCESS to be set
 #                                            explicitly: the relay gate is created with true)
-#   GAS_BUDGET             default 200000000
+#   GAS_BUDGET             default 3000000000 (a ceiling, not the cost: the publish used about 1 SUI of storage on Sui 1.85 and 0.2 and 1 SUI both ran out)
 #
 # Safety (preflight, before anything is signed):
 #   - the ACTIVE `sui client` env must already be <network> (the script never switches it —
@@ -86,7 +86,7 @@ for _arg in "${@:2}"; do
 done
 unset _arg
 # Gas budget in MIST (0.2 SUI by default) and the git-ignored record of this run's ids.
-GAS_BUDGET="${GAS_BUDGET:-200000000}"
+GAS_BUDGET="${GAS_BUDGET:-3000000000}"
 ENV_FILE="$PKG_DIR/.env.${NETWORK}"
 
 command -v jq >/dev/null || { log "ERROR: jq is required"; exit 1; }
@@ -223,9 +223,8 @@ UPGRADE_CAP_ID=$(created_id "0x2::package::UpgradeCap")
 PUBLISHER_ID=$(created_id "0x2::package::Publisher")
 PLATFORM_ADMIN_CAP_ID=$(created_id "${PACKAGE_ID}::access_gate::PlatformAdminCap")
 PLATFORM_CONFIG_ID=$(created_id "${PACKAGE_ID}::access_gate::PlatformConfig")
-DISPLAY_ACCESS_NFT_ID=$(created_id "0x2::display::Display<${PACKAGE_ID}::access_gate::AccessNFT>")
-DISPLAY_SOULBOUND_NFT_ID=$(created_id "0x2::display::Display<${PACKAGE_ID}::access_gate::SoulboundAccessNFT>")
-for _v in UPGRADE_CAP_ID PUBLISHER_ID PLATFORM_ADMIN_CAP_ID PLATFORM_CONFIG_ID DISPLAY_ACCESS_NFT_ID DISPLAY_SOULBOUND_NFT_ID; do
+# No Display is created by the publish: Sui 1.85 retired Display V1 and V2 needs the registry, so scripts/create-displays.sh makes both right after (below).
+for _v in UPGRADE_CAP_ID PUBLISHER_ID PLATFORM_ADMIN_CAP_ID PLATFORM_CONFIG_ID; do
     [ -n "${!_v}" ] || { log "ERROR: could not find exactly one created object for ${_v}"; exit 1; }
 done
 unset _v
@@ -245,8 +244,6 @@ fi
   echo "ACCESS_GATE_PUBLISHER_ID=$PUBLISHER_ID"
   echo "ACCESS_GATE_PLATFORM_ADMIN_CAP_ID=$PLATFORM_ADMIN_CAP_ID"
   echo "ACCESS_GATE_PLATFORM_CONFIG_ID=$PLATFORM_CONFIG_ID"
-  echo "ACCESS_GATE_DISPLAY_ACCESS_NFT_ID=$DISPLAY_ACCESS_NFT_ID"
-  echo "ACCESS_GATE_DISPLAY_SOULBOUND_NFT_ID=$DISPLAY_SOULBOUND_NFT_ID"
   echo "ACCESS_NFT_TYPE=$ACCESS_NFT_TYPE"
   echo "SOULBOUND_NFT_TYPE=$SOULBOUND_NFT_TYPE"
 } > "$ENV_FILE"
@@ -262,17 +259,18 @@ if [ "$NETWORK" != "localnet" ]; then
     # The authority object ids are public; recording them here (not only in the git-ignored .env) means a lost
     # workstation does not turn the custody handoff into object discovery by type.
     jq --arg n "$NETWORK" --arg id "$PLATFORM_CONFIG_ID" --arg owner "$(sui client active-address)" \
-        --arg pac "$PLATFORM_ADMIN_CAP_ID" --arg pub "$PUBLISHER_ID" --arg dA "$DISPLAY_ACCESS_NFT_ID" \
-        --arg dS "$DISPLAY_SOULBOUND_NFT_ID" --arg uc "$UPGRADE_CAP_ID" \
+        --arg pac "$PLATFORM_ADMIN_CAP_ID" --arg pub "$PUBLISHER_ID" --arg uc "$UPGRADE_CAP_ID" \
         '.[$n].platformConfigId = $id
-         | .[$n].authorityObjects = { platformAdminCap: $pac, publisher: $pub, displayAccessNft: $dA,
-                                      displaySoulboundNft: $dS, upgradeCap: $uc }
+         | .[$n].authorityObjects = { platformAdminCap: $pac, publisher: $pub, upgradeCap: $uc }
          | .[$n].custody = { multisigAddress: (.[$n].custody.multisigAddress // null),
                              upgradeCapOwner: $owner, plannedBurnDate: null, burnedAt: null }' \
         "$DEPLOYMENTS" > "$DEPLOYMENTS.tmp"
     mv "$DEPLOYMENTS.tmp" "$DEPLOYMENTS"
     log "Recorded platformConfigId and custody in $DEPLOYMENTS — commit it with Published.toml."
 fi
+# The two Display V2 objects (and their DisplayCaps) are made in their own transaction; if it fails, the publish above stands: re-run
+# scripts/create-displays.sh $NETWORK (it refuses to run twice).
+bash "$PKG_DIR/scripts/create-displays.sh" "$NETWORK" || { log "ERROR: the package is published but its Display objects are not; run: bash scripts/create-displays.sh $NETWORK"; exit 1; }
 log "Recovery: every ID above is in $ENV_FILE; if a later step fails, re-run only that step (e.g. the gate"
 log "          PTB below) against ACCESS_GATE_PACKAGE_ID / ACCESS_GATE_PLATFORM_CONFIG_ID — never re-publish."
 

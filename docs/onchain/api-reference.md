@@ -26,9 +26,13 @@ the package was upgraded to version 2 on 2026-10-24, and transactions call the l
 | `PlatformConfig` | `key` (shared) | `version: u64` (the only package version allowed to act), `treasury: address`, `commission_bps: u64`, `min_commission_mist: u64`, `free_gate_fee_mist: u64` |
 | `PlatformAdminCap` | `key, store` | — |
 
-`init` (on publish) creates `Publisher`, `Display<AccessNFT>`, `Display<SoulboundAccessNFT>` and
-`PlatformAdminCap` for the publisher, and shares `PlatformConfig { treasury: publisher,
+`init` (on publish) creates `Publisher` and `PlatformAdminCap` for the publisher, and shares `PlatformConfig { treasury: publisher,
 commission_bps: 20, min_commission_mist: 500_000, free_gate_fee_mist: 1_000_000_000 }`.
+
+`init` creates no `Display`: since protocol 1.85 `0x2::display::new` aborts ("Display V1 can no longer be created"), and Display V2
+(`0x2::display_registry`) needs the system `DisplayRegistry` (object `0xd`), which a package's `init` cannot take. `scripts/create-displays.sh`
+creates `0x2::display_registry::Display<AccessNFT>` and `<SoulboundAccessNFT>` (shared; `name`, `description` and `image_url` read the NFT's own
+fields) and their `DisplayCap`s in the transaction after the publish; the caps follow the other authority objects to the multisig.
 
 ## Commission and fees
 

@@ -115,7 +115,6 @@ module access_gate::access_gate;
 
 use std::string::String;
 use sui::coin::Coin;
-use sui::display;
 use sui::event;
 use sui::package;
 use sui::sui::SUI;
@@ -406,29 +405,17 @@ public struct PlatformConfigUpdatedEvent has copy, drop {
 // ── Initialisation ─────────────────────────────────────────────────────────────
 
 /// Called once on publish. Creates:
-/// - `Publisher` (kept by publisher; required for future Display updates)
-/// - `Display<AccessNFT>` and `Display<SoulboundAccessNFT>` (transferred to publisher)
+/// - `Publisher` (kept by publisher; it proves ownership of the NFT types when their `Display` objects are created)
 /// - `PlatformAdminCap` (transferred to publisher)
 /// - `PlatformConfig` shared object (treasury = publisher; commission 20 bps with a 0.0005 SUI
 ///   floor; free-gate fee 1 SUI)
+///
+/// It creates **no `Display`**: Sui's framework (protocol 1.85) aborts `0x2::display::new` ("Display V1 can no longer be
+/// created"), and Display V2 (`0x2::display_registry`) needs the system `DisplayRegistry` object, which `init` cannot take.
+/// The two displays are created in the transaction after the publish (`scripts/create-displays.sh`).
 fun init(otw: ACCESS_GATE, ctx: &mut TxContext) {
-    // The one-time witness proves this is the publish transaction; claiming it gives the `Publisher` that `display::new` requires.
+    // The one-time witness proves this is the publish transaction; claiming it gives the `Publisher` that proves type ownership later.
     let publisher = package::claim(otw, ctx);
-
-    // Wallet display: the three standard fields read the NFT's own `name`, `description` and `image_url`. `update_version` publishes the change.
-    let mut sb_display = display::new<SoulboundAccessNFT>(&publisher, ctx);
-    sb_display.add(b"name".to_string(), b"{name}".to_string());
-    sb_display.add(b"description".to_string(), b"{description}".to_string());
-    sb_display.add(b"image_url".to_string(), b"{image_url}".to_string());
-    sb_display.update_version();
-    transfer::public_transfer(sb_display, ctx.sender());
-
-    let mut nft_display = display::new<AccessNFT>(&publisher, ctx);
-    nft_display.add(b"name".to_string(), b"{name}".to_string());
-    nft_display.add(b"description".to_string(), b"{description}".to_string());
-    nft_display.add(b"image_url".to_string(), b"{image_url}".to_string());
-    nft_display.update_version();
-    transfer::public_transfer(nft_display, ctx.sender());
 
     transfer::public_transfer(publisher, ctx.sender());
 

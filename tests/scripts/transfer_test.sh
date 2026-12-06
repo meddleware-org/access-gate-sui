@@ -49,7 +49,7 @@ mkdir -p "$D/scripts" "$D/bin" "$D/state"
 cp "$SRC/scripts/multisig-address.sh" "$D/scripts/"
 cp "$SRC/scripts/transfer-platform-authority.sh" "$D/scripts/"
 cat > "$D/deployments.json" <<JSON
-{"localnet":{"authorityObjects":{"platformAdminCap":"$ADMIN","publisher":"$PUBL","displayAccessNft":"$DISP1","displaySoulboundNft":"$DISP2","upgradeCap":"$CAP"}}}
+{"localnet":{"authorityObjects":{"platformAdminCap":"$ADMIN","publisher":"$PUBL","displayCapAccessNft":"$DISP1","displayCapSoulboundNft":"$DISP2","upgradeCap":"$CAP"}}}
 JSON
 
 # The stub CLI: `client object` answers from state/<id>.{type,owner,pkg}; `client transfer` records the transfer and changes the owner (or fails for STUB_FAIL_ON);
@@ -85,8 +85,8 @@ seed() { # (re)create the on-chain state: every authority object owned by the de
   put() { printf '%s' "$2" > "$D/state/$1.type"; printf '%s' "$ME" > "$D/state/$1.owner"; [ -z "${3:-}" ] || printf '%s' "$3" > "$D/state/$1.pkg"; }
   put "$ADMIN" "$PKG::access_gate::PlatformAdminCap"
   put "$PUBL" "$FW::package::Publisher" "$PKG"
-  put "$DISP1" "$FW::display::Display<$PKG::access_gate::AccessNFT>"
-  put "$DISP2" "$FW::display::Display<$PKG::access_gate::SoulboundAccessNFT>"
+  put "$DISP1" "$FW::display_registry::DisplayCap<$PKG::access_gate::AccessNFT>"
+  put "$DISP2" "$FW::display_registry::DisplayCap<$PKG::access_gate::SoulboundAccessNFT>"
   put "$CAP" "$FW::package::UpgradeCap" "$PKG"
 }
 
