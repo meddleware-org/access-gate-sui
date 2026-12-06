@@ -1285,8 +1285,8 @@ fun test_commission_capped_at_ten_percent_after_floor_raise() {
     s.end();
 }
 
-// A floor beyond the setter's ceiling (only a config built by the test constructor can hold one) still saturates instead of overflowing.
 #[test]
+/// A floor beyond the setter's ceiling (only a config built by the test constructor can hold one) still saturates instead of overflowing.
 fun test_min_paid_price_saturates_for_an_extreme_floor() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 18_446_744_073_709_551_615, 0);
@@ -1298,6 +1298,7 @@ fun test_min_paid_price_saturates_for_an_extreme_floor() {
 
 // ── Fee ceilings (E_FEE_TOO_HIGH = 17): OQ20 ─────────────────────────────────────
 #[test]
+/// Both fee setters accept exactly their ceilings (0.1 SUI and 10 SUI): the limit is inclusive.
 fun test_fee_setters_accept_their_ceilings() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
@@ -1314,6 +1315,7 @@ fun test_fee_setters_accept_their_ceilings() {
 
 #[test]
 #[expected_failure(abort_code = 17)] // E_FEE_TOO_HIGH
+/// One MIST above the 0.1 SUI ceiling, `set_min_commission_mist` aborts with `E_FEE_TOO_HIGH` (17).
 fun test_min_commission_above_its_ceiling_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
@@ -1327,6 +1329,7 @@ fun test_min_commission_above_its_ceiling_aborts() {
 
 #[test]
 #[expected_failure(abort_code = 17)] // E_FEE_TOO_HIGH
+/// One MIST above the 10 SUI ceiling, `set_free_gate_fee_mist` aborts with `E_FEE_TOO_HIGH` (17).
 fun test_free_gate_fee_above_its_ceiling_aborts() {
     let mut s = ts::begin(CREATOR);
     setup_platform_with(&mut s, TREASURY, 20, 0, 0);
