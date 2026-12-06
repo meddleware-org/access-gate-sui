@@ -561,6 +561,7 @@ public fun create_free_gate(
 
 /// Share a new gate and give its `AdminCap` to the sender. `free_fee_paid_mist` is the free-gate fee
 /// already collected (0 for a paid gate).
+#[allow(lint(self_transfer))] // the new gate's AdminCap goes to its creator by design (lint new in Sui 1.85)
 fun share_new_gate(
     price_mist: u64,
     payment_recipient: address,
@@ -868,6 +869,7 @@ fun consume_data(
 // ── Voluntary burn ──────────────────────────────────────────────────────────────
 
 /// Permanently destroy a transferable NFT.
+#[allow(lint(prefer_mut_tx_context))] // kept as `&TxContext`: `&mut` would change a public signature (lint new in Sui 1.85)
 public fun burn(nft: AccessNFT, ctx: &TxContext) {
     let nft_id = object::id(&nft);
     let AccessNFT { id, data, name: _, image_url: _, description: _ } = nft;
@@ -878,6 +880,7 @@ public fun burn(nft: AccessNFT, ctx: &TxContext) {
 }
 
 /// Permanently destroy a soulbound NFT (the owner may always discard their own).
+#[allow(lint(prefer_mut_tx_context))] // kept as `&TxContext`: `&mut` would change a public signature (lint new in Sui 1.85)
 public fun burn_soulbound(nft: SoulboundAccessNFT, ctx: &TxContext) {
     let nft_id = object::id(&nft);
     let SoulboundAccessNFT { id, data, name: _, image_url: _, description: _ } = nft;
@@ -920,6 +923,7 @@ fun assert_admin_mutable(cap: &AdminCap, gate: &Gate) {
 ///
 /// Perform any final `set_*`/`airdrop` BEFORE calling this. Mirrors
 /// `0x2::package::make_immutable` for a package's `UpgradeCap`.
+#[allow(lint(prefer_mut_tx_context))] // kept as `&TxContext`: `&mut` would change a public signature (lint new in Sui 1.85)
 public fun make_gate_immutable(
     cap: AdminCap,
     gate: &mut Gate,

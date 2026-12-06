@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-06
+
+### Changed
+
+- CI and the documentation move to Sui CLI 1.85.2 (`config/toolchain.env` in the workspace is the one source), and CI also builds against the mainnet framework (`--build-env mainnet`). Sui 1.85 added lints: `prefer_mut_tx_context` on `burn`, `burn_soulbound` and `make_gate_immutable` (kept as `&TxContext`, since `&mut` would change a public signature) and `self_transfer` on `share_new_gate` (the new gate's `AdminCap` goes to its creator by design), each suppressed with its reason. No behaviour change: 103 tests, coverage 100%.
+
 ## [0.0.15] - 2026-12-06
 
 ### Changed
