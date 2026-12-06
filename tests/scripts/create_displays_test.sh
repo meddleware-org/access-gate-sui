@@ -43,23 +43,29 @@ fresh_env() { printf 'ACCESS_GATE_PACKAGE_ID=%s\nACCESS_GATE_PUBLISHER_ID=%s\n' 
 # run: the script on testnet; prints its exit status.
 run() { bash "$D/scripts/create-displays.sh" testnet > "$WORK/out" 2>&1; echo $?; }
 
-[[ "$(bash "$D/scripts/create-displays.sh" 2>&1 >/dev/null; echo $?)" != 0 ]] && ok "no network argument is refused" || bad "no network accepted"
-rm -f "$D/.env.testnet"; [[ "$(run)" == 1 ]] && ok "a missing .env file is refused" || bad "missing env accepted"
-fresh_env; [[ "$(run)" == 0 ]] && ok "the happy path exits 0" || bad "happy path failed: $(cat "$WORK/out")"
-[[ "$(wc -l < "$STUB_LOG")" == 2 ]] && ok "exactly one transaction per NFT type (two)" || bad "transaction count: $(wc -l < "$STUB_LOG")"
+# expect <label> <want> <got>: pass when the two values are equal, else fail and show both.
+expect() { if [[ "$2" == "$3" ]]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi; }
+
+# No network argument.
+NOARG="$(bash "$D/scripts/create-displays.sh" > /dev/null 2>&1; echo $?)"
+expect "no network argument is refused" 1 "$NOARG"
+rm -f "$D/.env.testnet"
+expect "a missing .env file is refused" 1 "$(run)"
+fresh_env
+expect "the happy path exits 0" 0 "$(run)"
+expect "exactly one transaction per NFT type (two)" 2 "$(wc -l < "$STUB_LOG")"
 for needle in "new_with_publisher<${PKG}::access_gate::AccessNFT>" "new_with_publisher<${PKG}::access_gate::SoulboundAccessNFT>" \
               "@0x000000000000000000000000000000000000000000000000000000000000000d" "@${PUBL}" '"{name}"' '"{description}"' '"{image_url}"' "display_registry::share" "transfer-objects [made.1] @${ME}"; do
-  grep -qF -- "$needle" "$STUB_LOG" && ok "the PTB contains: $needle" || bad "the PTB lacks: $needle"
+  if grep -qF -- "$needle" "$STUB_LOG"; then ok "the PTB contains: $needle"; else bad "the PTB lacks: $needle"; fi
 done
-grep -c "display_registry::set<" "$STUB_LOG" | grep -q '^2$' && ok "set is called once per field per PTB (3 per line)" || true
+expect "three set calls per transaction (six in all)" 6 "$(grep -o 'display_registry::set<' "$STUB_LOG" | wc -l)"
 for k in ACCESS_GATE_DISPLAY_ACCESS_NFT_ID ACCESS_GATE_DISPLAY_CAP_ACCESS_NFT_ID ACCESS_GATE_DISPLAY_SOULBOUND_NFT_ID ACCESS_GATE_DISPLAY_CAP_SOULBOUND_NFT_ID; do
-  grep -q "^$k=0x" "$D/.env.testnet" && ok "$k recorded in .env" || bad "$k not recorded"
+  if grep -q "^$k=0x" "$D/.env.testnet"; then ok "$k recorded in .env"; else bad "$k not recorded"; fi
 done
-[[ "$(jq -r '.testnet.authorityObjects | keys | join(",")' "$D/deployments.json")" == "displayCapAccessNft,displayCapSoulboundNft,displayAccessNft,displaySoulboundNft,platformAdminCap,publisher,upgradeCap" ]] \
-  || [[ "$(jq -r '.testnet.authorityObjects | has("displayCapAccessNft") and has("displayCapSoulboundNft") and has("displayAccessNft") and has("displaySoulboundNft") and has("upgradeCap")' "$D/deployments.json")" == true ]] \
-  && ok "deployments.json authorityObjects gained the four display ids and kept the others" || bad "deployments.json not updated"
-[[ "$(run)" == 1 ]] && ok "a second run is refused (the registry allows one Display per type)" || bad "second run accepted"
-fresh_env; STUB_MODE=nocap; export STUB_MODE; [[ "$(run)" == 1 ]] && ok "a transaction that creates no cap is refused" || bad "missing cap accepted"
-unset STUB_MODE
+expect "deployments.json gained the four display ids and kept the others" true \
+  "$(jq -r '.testnet.authorityObjects | has("displayCapAccessNft") and has("displayCapSoulboundNft") and has("displayAccessNft") and has("displaySoulboundNft") and has("upgradeCap") and has("publisher")' "$D/deployments.json")"
+expect "a second run is refused (the registry allows one Display per type)" 1 "$(run)"
+fresh_env
+expect "a transaction that creates no cap is refused" 1 "$(STUB_MODE=nocap run)"
 echo "create_displays_test.sh: ${PASS} passed, ${FAIL} failed"
 [[ "$FAIL" -eq 0 ]]
