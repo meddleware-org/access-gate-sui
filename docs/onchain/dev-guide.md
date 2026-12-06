@@ -110,7 +110,7 @@ tx.moveCall({
 older one aborts `E_WRONG_VERSION` after a migrate), and `nonceBytes` at least 8 bytes.
 
 The transaction emits `AccessConsumedEvent { nft_id, gate_id, nonce, consumer, uses_after,
-timestamp_ms }`. If `uses_after == 0` and the gate has `auto_burn_at_zero`, the NFT is deleted and an
+timestamp_ms }`. If `uses_after == 0` and the NFT was minted with `auto_burn_at_zero`, the NFT is deleted and an
 `AccessBurnedEvent` follows; otherwise the NFT is returned to the sender.
 
 ## Reading state (gRPC)
