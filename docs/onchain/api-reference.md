@@ -21,7 +21,7 @@ the package was upgraded to version 2 on 2026-10-24, and transactions call the l
 | `AdminCap` | `key, store` | `gate_id: ID` |
 | `AccessNFT` | `key, store` (transferable) | `data: AccessData`, `name`, `image_url`, `description` |
 | `SoulboundAccessNFT` | `key` (no `store` ⇒ non-transferable) | same as `AccessNFT` |
-| `AccessData` | `store` | `gate_id: ID`, `variant: AccessVariant`, `minted_epoch: u64` |
+| `AccessData` | `store` | `gate_id: ID`, `variant: AccessVariant`, `minted_epoch: u64`, `auto_burn_at_zero: bool` (snapshot of the gate's setting at mint) |
 | `AccessVariant` | `copy, drop, store` enum | `UnlimitedPass` \| `SingleUse { uses_remaining: u64 }` |
 | `PlatformConfig` | `key` (shared) | `version: u64` (the only package version allowed to act), `treasury: address`, `commission_bps: u64`, `min_commission_mist: u64`, `free_gate_fee_mist: u64` |
 | `PlatformAdminCap` | `key, store` | — |

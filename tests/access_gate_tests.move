@@ -27,6 +27,8 @@ use sui::test_scenario as ts;
 const CREATOR: address = @0xA1;
 /// The buyer, or the NFT owner who consumes.
 const BUYER: address = @0xB0B;
+/// A second buyer, who buys after a gate setting changed.
+const LATER_BUYER: address = @0xB0C;
 /// The gate's payment recipient (the operator's share goes here).
 const PAYEE: address = @0xFEE;
 /// The platform treasury when a test sets one (commission goes here).
@@ -1006,9 +1008,9 @@ fun test_frozen_while_paused_gate_cannot_be_purchased() {
 }
 
 #[test]
-/// Documents the current semantics: `auto_burn_at_zero` is read at consume time, so turning it on after a mint makes that NFT delete at zero.
-fun test_auto_burn_change_applies_to_existing_nfts() {
-    // Documents current semantics: auto_burn_at_zero is read at consume time.
+/// FU-0024: an NFT keeps the `auto_burn_at_zero` it was minted with. Turning the gate's flag ON afterwards does not
+/// make an NFT minted with it OFF delete at zero (it stays as a receipt), and the snapshot reads false.
+fun test_auto_burn_change_does_not_apply_to_existing_nfts() {
     let mut s = ts::begin(CREATOR);
     setup_platform(&mut s);
     new_gate(&mut s, 0, 1, false, false); // minted with auto-burn OFF
@@ -1029,10 +1031,84 @@ fun test_auto_burn_change_applies_to_existing_nfts() {
     s.next_tx(BUYER);
     let gate = s.take_shared<Gate>();
     let nft = s.take_from_sender<AccessNFT>();
+    assert!(!nft.auto_burn_at_zero(), 0); // the snapshot is unchanged
     consume_t(&mut s, nft, &gate, b"00000001");
     ts::return_shared(gate);
     s.next_tx(BUYER);
-    assert!(!s.has_most_recent_for_sender<AccessNFT>(), 0); // deleted, not kept as receipt
+    let nft = s.take_from_sender<AccessNFT>(); // kept as a spent receipt
+    assert!(nft.uses_remaining() == option::some(0), 1);
+    s.return_to_sender(nft);
+    s.end();
+}
+
+#[test]
+/// FU-0024, the other direction: an NFT minted with auto-burn ON is still deleted at zero after the gate's flag is
+/// turned OFF, and a new NFT minted afterwards carries the new value.
+fun test_auto_burn_turned_off_does_not_apply_to_existing_nfts() {
+    let mut s = ts::begin(CREATOR);
+    setup_platform(&mut s);
+    new_gate(&mut s, 0, 1, false, true); // minted with auto-burn ON
+    s.next_tx(BUYER);
+    let gate = s.take_shared<Gate>();
+    let platform = s.take_shared<PlatformConfig>();
+    access_gate::purchase(&gate, &platform, coin::mint_for_testing<SUI>(0, s.ctx()), s.ctx());
+    ts::return_shared(gate);
+    ts::return_shared(platform);
+
+    s.next_tx(CREATOR);
+    let cap = s.take_from_sender<AdminCap>();
+    let mut gate = s.take_shared<Gate>();
+    set_auto_burn_at_zero_t(&mut s, &cap, &mut gate, false); // turned OFF after mint
+    s.return_to_sender(cap);
+    ts::return_shared(gate);
+
+    // A pass bought after the change carries the new value.
+    s.next_tx(LATER_BUYER);
+    let gate = s.take_shared<Gate>();
+    let platform = s.take_shared<PlatformConfig>();
+    access_gate::purchase(&gate, &platform, coin::mint_for_testing<SUI>(0, s.ctx()), s.ctx());
+    ts::return_shared(gate);
+    ts::return_shared(platform);
+    s.next_tx(LATER_BUYER);
+    let later = s.take_from_sender<AccessNFT>();
+    assert!(!later.auto_burn_at_zero(), 0);
+    s.return_to_sender(later);
+
+    s.next_tx(BUYER);
+    let gate = s.take_shared<Gate>();
+    let nft = s.take_from_sender<AccessNFT>();
+    assert!(nft.auto_burn_at_zero(), 1);
+    consume_t(&mut s, nft, &gate, b"00000001");
+    ts::return_shared(gate);
+    s.next_tx(BUYER);
+    assert!(!s.has_most_recent_for_sender<AccessNFT>(), 2); // deleted, as bought
+    s.end();
+}
+
+#[test]
+/// FU-0024 for the soulbound flavour: the snapshot is readable and survives a later change of the gate's flag.
+fun test_soulbound_auto_burn_snapshot_survives_gate_change() {
+    let mut s = ts::begin(CREATOR);
+    setup_platform(&mut s);
+    new_gate(&mut s, 0, 1, true, true); // soulbound, auto-burn ON
+    s.next_tx(BUYER);
+    let gate = s.take_shared<Gate>();
+    let platform = s.take_shared<PlatformConfig>();
+    access_gate::purchase(&gate, &platform, coin::mint_for_testing<SUI>(0, s.ctx()), s.ctx());
+    ts::return_shared(gate);
+    ts::return_shared(platform);
+
+    s.next_tx(CREATOR);
+    let cap = s.take_from_sender<AdminCap>();
+    let mut gate = s.take_shared<Gate>();
+    set_auto_burn_at_zero_t(&mut s, &cap, &mut gate, false);
+    s.return_to_sender(cap);
+    ts::return_shared(gate);
+
+    s.next_tx(BUYER);
+    let nft = s.take_from_sender<SoulboundAccessNFT>();
+    assert!(nft.auto_burn_at_zero_soulbound(), 0);
+    s.return_to_sender(nft);
     s.end();
 }
 

@@ -28,7 +28,7 @@ to restrict to holders of a specific NFT. It knows nothing about any particular 
 ## Quick start
 
 ```bash
-sui move test --build-env testnet   # 97 unit tests
+sui move test --build-env testnet   # 103 unit tests
 ./scripts/publish.sh testnet --create-gate   # publish + bootstrap a first gate
 ```
 
@@ -124,7 +124,7 @@ The checks CI runs on every push (`.github/workflows/move-ci.yml`), with the Sui
 
 ```bash
 sui move build --build-env testnet --lint --warnings-are-errors   # the build, with the Move linter on; a warning fails it
-sui move test --build-env testnet --coverage                       # 97 unit tests; CI requires every module at 100 % coverage
+sui move test --build-env testnet --coverage                       # 103 unit tests; CI requires every module at 100 % coverage
 sui move coverage summary                                          # the coverage figures the gate reads
 bash tests/scripts/make_immutable_test.sh                          # offline tests of the custody scripts, against a stub `sui`
 bash tests/scripts/publish_guard_test.sh

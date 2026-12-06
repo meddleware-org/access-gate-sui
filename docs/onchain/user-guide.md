@@ -41,8 +41,8 @@ Things to know:
   it again. Purchases and uses keep working. **If you freeze a paused gate, it can never sell again**
   — unless the gate's policy forbids freezing while paused (see below), in which case the freeze is
   refused until you unpause.
-- **Auto-burn applies to existing passes.** The auto-burn setting is read when a pass is used, so
-  changing it affects passes that were already minted.
+- **Auto-burn is fixed per pass.** Each pass keeps the auto-burn setting the gate had when it was
+  minted, so changing the setting later affects only passes minted afterwards.
 - **The platform commission is not frozen with your gate** — unless the gate's policy locks it.
   Otherwise the platform (MeddleWare) can change the commission (never above 10%) for all gates,
   including frozen ones.

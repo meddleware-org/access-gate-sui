@@ -6,7 +6,7 @@ edition = "2024"
 # The package name; the module is `access_gate::access_gate` and the address is assigned when the package is published.
 name = "access_gate"
 # The Move package version (not the npm version in package.json, which is released separately).
-version = "0.0.9"
+version = "0.0.15"
 # The licence, as everywhere in this project.
 license = "0BSD"
 # No `published-at`: the testnet publication of this source is recorded in Published.toml

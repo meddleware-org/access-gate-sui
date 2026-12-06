@@ -5,6 +5,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-06
+
+### Changed
+
+- **Breaking (struct layout; only possible before the first mainnet publish, FU-0024):** `AccessData` gains `auto_burn_at_zero: bool`, copied from the gate at mint. `consume` and `consume_soulbound` use the NFT's own value, so `set_auto_burn_at_zero` affects only passes minted afterwards (audit F18 resolved, OQ9 decided). New readers `auto_burn_at_zero` and `auto_burn_at_zero_soulbound`.
+- Hard ceilings (FU-0023, OQ20): `set_min_commission_mist` aborts above 0.1 SUI and `set_free_gate_fee_mist` above 10 SUI with the new `E_FEE_TOO_HIGH` (17).
+- 103 tests, 100% module coverage.
+
 ## [0.0.14] - 2026-11-27
 
 ### Changed

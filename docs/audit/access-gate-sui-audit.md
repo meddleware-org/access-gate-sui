@@ -444,10 +444,12 @@ superseded caps are listed as burned. The content drift recorded in F39 is close
 **Severity:** Info   **Disposition:** RESOLVED (first-pass items). The later drift (F38, F39, F43) is
 resolved too.
 
-### F18 — `auto_burn_at_zero` is read at consume time
+### F18 — `auto_burn_at_zero` was read at consume time
 
-**Severity:** Low   **Disposition:** ADJUDICATED (documented + `test_auto_burn_change_applies_to_existing_nfts`;
-OQ9 remains a maintainer choice; behaviour unchanged at `83dbf25`).
+**Severity:** Low   **Disposition:** RESOLVED 2026-12-06 (FU-0024, OQ9 decided: snapshot). Each NFT now carries `AccessData.auto_burn_at_zero`,
+copied from the gate at mint; `consume_data` reads the NFT's value, so `set_auto_burn_at_zero` affects only later mints. Tests:
+`test_auto_burn_change_does_not_apply_to_existing_nfts`, `test_auto_burn_turned_off_does_not_apply_to_existing_nfts`,
+`test_soulbound_auto_burn_snapshot_survives_gate_change`. Earlier text: it was documented as intended and pinned by `test_auto_burn_change_applies_to_existing_nfts` (removed).
 
 ### F19 — Freezing a paused gate disables purchase forever
 
@@ -1078,7 +1080,7 @@ and the constant's doc comment are corrected; every declaration is documented. T
 | I3 | Replay: nonce ≥ 8 bytes, `consumer` recorded; uniqueness/freshness off-chain | `::consume_data:805` | `test_consume_short_nonce_aborts`, `test_consume_soulbound_short_nonce_aborts` | HOLDS (on-chain part); the verifier contract is digest-first and now documented as such (F34, resolved) |
 | I4 | **Gating / isolation:** an NFT and a cap are bound to one gate | `::consume_data:806`, `::assert_admin:858-860` | `test_consume_wrong_gate_aborts`, `test_consume_soulbound_wrong_gate_aborts`, `test_setter_with_foreign_admin_cap_aborts` | HOLDS |
 | I4b | `is_valid_for*` reports gate membership for dependants | `::is_valid_for*` (`:1103-1110`) | `test_is_valid_for_is_true_only_for_the_passes_own_gate` (F37), and `sealed-storage-sui` tests | HOLDS |
-| I5 | Exhaustion policy per gate (`auto_burn_at_zero`, read at consume) | `::consume_data:809,821` | `test_single_use_auto_burn_*`, `test_auto_burn_change_applies_to_existing_nfts`, `test_soulbound_auto_burn_consume_to_zero_emits_burn_and_deletes` | HOLDS (both pass types; F37 resolved) |
+| I5 | Exhaustion policy per NFT (`auto_burn_at_zero`, snapshotted at mint) | `::consume_data:809,821` | `test_single_use_auto_burn_*`, `test_auto_burn_change_does_not_apply_to_existing_nfts`, `test_soulbound_auto_burn_consume_to_zero_emits_burn_and_deletes` | HOLDS (both pass types; F37 resolved) |
 | I6 | **Event ordering:** emit before delete | `::consume*`, `::burn*`, `::make_gate_immutable` | `test_burn_voluntary`, `test_burn_soulbound`, auto-burn tests (both pass types) | HOLDS |
 | I7 | **Capability binding:** `AdminCap` non-forgeable, per gate | `::share_new_gate`, `::assert_admin` | `test_setter_with_foreign_admin_cap_aborts`, `test_admin_setters` | HOLDS |
 | I8 | Frozen gate: no setter/airdrop; purchase/consume continue | `::assert_admin_mutable`, `::make_gate_immutable` | `test_make_gate_immutable_*`, `test_setter_on_frozen_gate_aborts`, `test_airdrop_on_frozen_gate_aborts` | HOLDS |
@@ -1542,7 +1544,7 @@ tests, against the real contract (not a self-compared vector).
 8. **OQ8** Tag hygiene: will release tags be immutable (never moved), for example via tag protection?
    *(2026-10-03: tags `v0.0.1`–`v0.0.5` are now on the remote in chronological order; 2026-10-09: `v0.0.6` → `83dbf25` added. Tag protection is a maintainer setting, F15.)*
    *(Decided 2026-10-22: protect release tags with a tag ruleset (no update, no deletion of `v*`), so a published version's tag cannot move. A repository setting, applied by the maintainer; not a code change.)*
-9. **OQ9** Should `auto_burn_at_zero` be snapshotted per NFT at mint instead of read at consume time?
+9. **OQ9** Should `auto_burn_at_zero` be snapshotted per NFT at mint instead of read at consume time? **(Decided 2026-12-06: snapshot; see F18, FU-0024.)**
 10. **OQ10** Which licence applies? **(Decided 2026-09-28: 0BSD — see F21.)**
 11. **OQ11** Dust pricing: enforce a minimum price, or accept? **(Decided 2026-09-28:
     operator-configurable at the tool layer, later enforced on-chain by F26 — see F25, F26.)**
@@ -1737,3 +1739,4 @@ tests, against the real contract (not a self-compared vector).
 - 2026-10-24 — OQ12 scope (D79): the testnet upgrade kept `VERSION = 1`, so `migrate` cannot retire v1; `E_ZERO_ADDRESS` binds callers of the latest published-at (`0x0849ea3c…`, every first-party client since access-gate-client 0.0.12) only. Accepted (the rule protects only the caller's own gate); the next behaviour-changing upgrade bumps `VERSION` and migrates.
 - [x] 2026-11-26: Template line cites DOCS, RFC, IOP and PRIV with their registry dates; their front-matter fields, Section B subsections and MUST rows added; F51 recorded in the findings and the log;
   the counts line (51 findings), the header facts and the consumers current.
+- 2026-12-06 — pre-mainnet source change (FU-0023, FU-0024). Merged the OQ20 hard ceilings (`E_FEE_TOO_HIGH` = 17: `min_commission_mist` ≤ 0.1 SUI, `free_gate_fee_mist` ≤ 10 SUI) and snapshotted `auto_burn_at_zero` into `AccessData` at mint (F18 resolved, OQ9 decided). The struct layout of both NFT types changed (one added `bool`), so this source is a fresh publish, not an upgrade of the earlier testnet package. `sui move test --coverage --build-env testnet` with sui 1.81.0: **103 tests pass, `access_gate` module coverage 100.00%**.

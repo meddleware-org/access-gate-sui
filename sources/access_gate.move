@@ -45,8 +45,9 @@
 ///
 /// ## Exhaustion policy
 ///
-/// When a single-use NFT hits zero, `Gate.auto_burn_at_zero` decides its fate: `false`
-/// (default) returns the spent zero-use NFT to the owner as a receipt; `true` deletes it.
+/// When a single-use NFT hits zero, the `auto_burn_at_zero` value copied into the NFT at mint decides its fate:
+/// `false` (default) returns the spent zero-use NFT to the owner as a receipt; `true` deletes it. Changing
+/// `Gate.auto_burn_at_zero` later affects only NFTs minted afterwards.
 ///
 /// ## Governance & immutability
 ///
@@ -255,6 +256,10 @@ public struct AccessData has store {
     variant: AccessVariant,
     /// Epoch the NFT was minted (audit trail).
     minted_epoch: u64,
+    /// Whether this NFT is deleted (vs. kept as a receipt) when its uses reach zero. Copied from
+    /// `Gate.auto_burn_at_zero` at mint and never changed afterwards, so the terms a buyer bought cannot be
+    /// altered by a later `set_auto_burn_at_zero` (FU-0024, audit OQ9). Meaningless for an unlimited pass.
+    auto_burn_at_zero: bool,
 }
 
 /// Transferable access NFT (`store` ⇒ movable via `public_transfer`).
@@ -683,6 +688,7 @@ fun mint_and_transfer(gate: &Gate, recipient: address, commission_mist: u64, ctx
         gate_id,
         variant: new_variant(gate.default_uses),
         minted_epoch: ctx.epoch(),
+        auto_burn_at_zero: gate.auto_burn_at_zero,
     };
     let ts = ctx.epoch_timestamp_ms();
     let name = gate.nft_name;
@@ -772,7 +778,7 @@ fun new_variant(default_uses: u64): AccessVariant {
 // ── Consume (single-use spend) ──────────────────────────────────────────────────
 
 /// Spend one use of a transferable single-use NFT, binding the spend to `nonce`. If the
-/// NFT reaches zero and the gate has `auto_burn_at_zero`, it is deleted; otherwise it is
+/// NFT reaches zero and it was minted with `auto_burn_at_zero`, it is deleted; otherwise it is
 /// returned to the caller as a receipt (an intentional self-transfer). Aborts on an
 /// unlimited pass or zero uses, and with `E_PAUSED` while the gate is paused if its policy has
 /// `pause_blocks_access`.
@@ -837,7 +843,8 @@ fun consume_data(
     assert!(data.gate_id == object::id(gate), E_WRONG_GATE);
     assert!(!(gate.paused && gate.policy.pause_blocks_access), E_PAUSED);
     let gate_id = data.gate_id;
-    let auto_burn = gate.auto_burn_at_zero;
+    // The NFT's own snapshot decides, not the gate's current setting (FU-0024).
+    let auto_burn = data.auto_burn_at_zero;
     match (&mut data.variant) {
         AccessVariant::SingleUse { uses_remaining } => {
             // An exhausted receipt (auto-burn off) stays owned but can no longer be spent.
@@ -882,7 +889,7 @@ public fun burn_soulbound(nft: SoulboundAccessNFT, ctx: &TxContext) {
 
 /// Unpack and drop an `AccessData` (it has no `drop`, so it must be destructured explicitly when its NFT is deleted).
 fun destroy_data(data: AccessData) {
-    let AccessData { gate_id: _, variant: _, minted_epoch: _ } = data;
+    let AccessData { gate_id: _, variant: _, minted_epoch: _, auto_burn_at_zero: _ } = data;
 }
 
 // ── Admin setters ───────────────────────────────────────────────────────────────
@@ -1010,9 +1017,8 @@ public fun set_default_uses(
     gate.default_uses = default_uses;
 }
 
-/// Toggle the auto-burn policy. The flag is read from the gate at `consume` time, so it
-/// applies to **every** single-use NFT of this gate — already-minted ones included — whose
-/// next consume reaches zero.
+/// Toggle the auto-burn policy for NFTs minted from now on. Each NFT carries the value the gate had when it
+/// was minted, so passes already sold keep the terms their buyers bought (FU-0024).
 public fun set_auto_burn_at_zero(
     cap: &AdminCap,
     gate: &mut Gate,
@@ -1146,6 +1152,12 @@ public fun is_valid_for(nft: &AccessNFT, gate: &Gate): bool {
 public fun is_valid_for_soulbound(nft: &SoulboundAccessNFT, gate: &Gate): bool {
     nft.data.gate_id == object::id(gate)
 }
+
+/// The auto-burn setting snapshotted into a transferable NFT at mint (see `AccessData.auto_burn_at_zero`).
+public fun auto_burn_at_zero(nft: &AccessNFT): bool { nft.data.auto_burn_at_zero }
+
+/// Soulbound counterpart of `auto_burn_at_zero`.
+public fun auto_burn_at_zero_soulbound(nft: &SoulboundAccessNFT): bool { nft.data.auto_burn_at_zero }
 
 /// The uses left in an `AccessData`: `some(n)` for a single-use variant, `none` for an unlimited pass.
 fun data_uses_remaining(data: &AccessData): Option<u64> {
