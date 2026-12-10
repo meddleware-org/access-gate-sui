@@ -29,13 +29,14 @@ It does not cover:
   verifier's own audience and the digest; each digest redeemed once in a redemption store; and a bounded
   consumption age. The event `nonce` is available for a verifier that also issues challenges, but the
   protocol does not depend on it. See [docs/onchain/dev-guide.md](docs/onchain/dev-guide.md).
-- **Platform-authority parameters.** The `PlatformAdminCap` holder can raise `min_commission_mist`
-  (which raises the minimum paid price, saturating at `u64::MAX`) and `free_gate_fee_mist` without
-  an upgrade, which can halt new paid gates, re-pricing and free-gate creation across the package; the
-  per-mint 10% cap still protects creators' existing sales, and clients split exact amounts so a fee
-  raised between preview and execution aborts instead of overcharging. This is a trust assumption about
-  the platform authority (a multisig before mainnet, see `CUSTODY.md`), not a defect; there are no on-chain
-  ceilings on these two values.
+- **Platform-authority parameters.** The `PlatformAdminCap` holder can change `min_commission_mist`
+  (which sets the minimum paid price) and `free_gate_fee_mist` without an upgrade, but only up to hard
+  ceilings on chain since 0.0.15: `min_commission_mist` at most 0.1 SUI and `free_gate_fee_mist` at most
+  10 SUI (`E_FEE_TOO_HIGH`, abort code 17). The worst case is therefore a bounded fee, not a halted
+  marketplace; the per-mint 10% cap still protects creators' existing sales, and clients split exact
+  amounts so a fee raised between preview and execution aborts instead of overcharging. Who may move the
+  values inside the ceilings is a trust assumption about the platform authority (a multisig before
+  mainnet, see `CUSTODY.md`), not a defect.
 - Operator key custody of the `PlatformAdminCap`, `Publisher`, `DisplayCap`, or `UpgradeCap` (these are
   deployment/operational decisions — see the audit's pre-mainnet gate)
 

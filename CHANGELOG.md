@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Spelling (D117, FU-0064): The package `author` and the on-chain guides say `Meddleware` (they said `MeddleWare`).
+- Documentation: `SECURITY.md` said the platform fee setters have no on-chain ceilings; since 0.0.15 they do (`E_FEE_TOO_HIGH`, 0.1 SUI and 10 SUI). The audit's F42 and OQ20 are marked resolved.
+
 ## [0.0.16] - 2026-12-06
 
 ### Fixed

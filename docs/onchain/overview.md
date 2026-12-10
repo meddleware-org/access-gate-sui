@@ -40,7 +40,7 @@ is refunded, and the pass is minted to the buyer — all in one transaction.
 - **Airdrops** (passes granted by the gate's admin) pay the same commission a purchase would, so a
   gate cannot sell off-chain and grant on-chain to avoid it.
 
-MeddleWare, as the platform, sets these terms in `PlatformConfig`; see the
+Meddleware, as the platform, sets these terms in `PlatformConfig`; see the
 [API reference](api-reference.md#commission-and-fees).
 
 ## Trust boundaries (summary)
@@ -49,7 +49,7 @@ MeddleWare, as the platform, sets these terms in `PlatformConfig`; see the
   commission cap.
 - A **gate creator** controls their own gate until they freeze it (`make_gate_immutable`), which is
   irreversible.
-- The **platform** (MeddleWare) can change the treasury and commission terms (never above 10% of a
+- The **platform** (Meddleware) can change the treasury and commission terms (never above 10% of a
   price) for every gate of this package, including frozen ones — except frozen gates whose policy
   locked the commission.
 - Each gate carries an immutable **policy** chosen at creation (no freezing while paused, commission

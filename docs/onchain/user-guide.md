@@ -44,7 +44,7 @@ Things to know:
 - **Auto-burn is fixed per pass.** Each pass keeps the auto-burn setting the gate had when it was
   minted, so changing the setting later affects only passes minted afterwards.
 - **The platform commission is not frozen with your gate** — unless the gate's policy locks it.
-  Otherwise the platform (MeddleWare) can change the commission (never above 10%) for all gates,
+  Otherwise the platform (Meddleware) can change the commission (never above 10%) for all gates,
   including frozen ones.
 - **A gate's policy is permanent.** Some tools create gates with extra rules, recorded on the gate
   when it is created and visible to everyone: *no freezing while paused*, *freezing locks in the

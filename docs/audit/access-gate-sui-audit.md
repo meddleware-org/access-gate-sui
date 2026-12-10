@@ -7,7 +7,7 @@
   on-chain docs)
 **Project type:** Move package (+ on-chain operations scripts + npm package)
 **Template:** AUDIT_TEMPLATE.md (2026-11-01) + AUDIT_TEMPLATE_SUI.md (2026-09-28) +
-  AUDIT_TEMPLATE_OPS.md (2026-10-08) + AUDIT_TEMPLATE_TS.md (2026-10-08, npm-package rows only — the
+  AUDIT_TEMPLATE_OPS.md (2026-10-08) + AUDIT_TEMPLATE_TS.md (2026-11-01, npm-package rows only — the
   package ships no TypeScript) + AUDIT_TEMPLATE_SUI_CLIENT.md (2026-10-08, applied only to the
   `publish.sh --create-gate` PTB)
   - **Added 2026-11-26 (Part B documentation pass):** AUDIT_TEMPLATE_DOCS.md (2026-11-20); AUDIT_TEMPLATE_RFC.md (2026-11-19), partial: JSON, TOML, BCS and the Sui Display convention;
@@ -159,7 +159,7 @@ policy).
 | Anyone (permissionless) | nothing | `create_gate` (price ≥ `min_paid_price_mist`), `create_free_gate` (pays the free-gate fee), `purchase`, `consume*`/`burn*` on **own** NFTs, all views | `check_version` (13); Sui ownership (by-value NFT); codes 1–5, 8, 11 |
 | Gate creator / `AdminCap` holder | `AdminCap { gate_id }` | `airdrop` (pays commission), price/recipient/pause/uses-count/auto-burn/display setters, `make_gate_free`, `make_gate_immutable` | `cap.gate_id == id(gate)` (5); `!frozen` (6); immutable `GatePolicy` and pass kind (10, 15, 16; no `soulbound` setter); price rules (11, 12) |
 | Gate-creating tool (e.g. access-gate-ui) | its build config | chooses the `GatePolicy` and pass kind of the gates **it** creates | the policy-combination rule (15) for every caller; otherwise policy binds the gate, not the creator |
-| Platform operator / `PlatformAdminCap` holder | `PlatformAdminCap` | `set_platform_treasury` (≠ `@0x0`), `set_commission_bps` (≤ 1000), `set_min_commission_mist`, `set_free_gate_fee_mist` (**unbounded**, F42), **`migrate`** (retires every older package version) | codes 7, 9, 14; the 10% commission cap per mint; no per-gate authority |
+| Platform operator / `PlatformAdminCap` holder | `PlatformAdminCap` | `set_platform_treasury` (≠ `@0x0`), `set_commission_bps` (≤ 1000), `set_min_commission_mist` (≤ 0.1 SUI), `set_free_gate_fee_mist` (≤ 10 SUI; F42, `E_FEE_TOO_HIGH`), **`migrate`** (retires every older package version) | codes 7, 9, 14; the 10% commission cap per mint; no per-gate authority |
 | Package publisher | `UpgradeCap`, `Publisher`, both `Display` | upgrade bytecode; edit wallet display templates | `CUSTODY.md` lifecycle (multisig, then burn); today a single EOA (F2/F3, mainnet-blocked) |
 | Off-chain verifier / gateway | reads events and owned objects | grant or deny access | digest-first redemption: its own redemption store and freshness window (B.5, F34) |
 | Dependent Move package (`seal_policies`) | links `access_gate` at commit `790695489fc4` (`7906954`) | calls ungated views (`is_valid_for*`, `gate_*`, policy reads) | read-only; unaffected by version gating |
@@ -272,7 +272,7 @@ the deployed verifiers: digest-first redemption (F34, resolved).
 
 ### F2 — Platform authority and NFT Display custodied by one publisher EOA
 
-**Severity:** Low   **Disposition:** DEFERRED (mainnet-blocked: process decided — OQ2 / `CUSTODY.md`;
+**Severity:** Low   **Disposition:** DEFERRED (FU-0002; mainnet-blocked: process decided — OQ2 / `CUSTODY.md`;
 execution is the maintainer's `OPERATOR_TASKS.md` item "Mainnet release custody — every full release")
 **Where:** `init` (`:394`) sends `PlatformAdminCap`, `Publisher` and both `Display`s to the sender.
 
@@ -293,7 +293,7 @@ execution is the maintainer's `OPERATOR_TASKS.md` item "Mainnet release custody 
 
 ### F3 — Upgrade authority: testnet UpgradeCap live with the publisher EOA
 
-**Severity:** Low   **Disposition:** DEFERRED (mainnet-blocked: policy decided 2026-10-01 — OQ1;
+**Severity:** Low   **Disposition:** DEFERRED (FU-0004; mainnet-blocked: policy decided 2026-10-01 — OQ1;
 execution is the maintainer's `OPERATOR_TASKS.md` item "Mainnet release custody"; testnet timing OQ21)
 **Where:** `Published.toml` `upgrade-capability = 0x7d63f623…ddf92`; `deployments.json`
 `custody.upgradeCapOwner = 0xa991…864a`, `plannedBurnDate: null`; on-chain the cap is `AddressOwner`
@@ -873,9 +873,9 @@ consistently to the committed records.
 
 shellcheck 0.9 is clean (`9defe35`; CI). Not re-run in this sandbox.
 
-### F42 — Platform floor and free-gate fee setters are unbounded
+### F42 — Platform floor and free-gate fee setters were unbounded (capped in 0.0.15)
 
-**Severity:** Info   **Disposition:** ADJUDICATED (platform-authority trust; pending OQ20)
+**Severity:** Info   **Disposition:** RESOLVED 2026-12-06 (OQ20 decided: hard ceilings, `E_FEE_TOO_HIGH` = 17, 0.0.15)
 **Where:** `set_min_commission_mist` (`:1042-1050`), `set_free_gate_fee_mist` (`:1053-1061`).
 
 **Issue:**
@@ -890,11 +890,12 @@ shellcheck 0.9 is clean (`9defe35`; CI). Not re-run in this sandbox.
 bounded by `PlatformAdminCap` custody (F2), and clients split exact amounts, so a fee raise between
 preview and execution aborts rather than overcharging (access-gate-client `ptb.ts:52`).
 
-**Remediation / evidence:** The trust assumption is now recorded in `SECURITY.md` ("Platform-authority
-parameters": a multisig before mainnet, no on-chain ceilings, not a defect). Whether to add ceilings
-instead stays with the maintainer (OQ20); the setters are unchanged at `83dbf25` (`:1056`, `:1067`).
-The new defaults (OQ16, 0.0.7) do not change this: the setters stay unbounded, and the cost model's
-re-pricing policy (`docs/economics/COST_MODEL.md` §2) is the documented basis for any future setter call.
+**Remediation / evidence:** Resolved in 0.0.15 (2026-12-06, FU-0023): `set_min_commission_mist` aborts above
+`MAX_MIN_COMMISSION_MIST` (0.1 SUI) and `set_free_gate_fee_mist` above `MAX_FREE_GATE_FEE_MIST` (10 SUI), both
+with `E_FEE_TOO_HIGH` = 17 (`sources/access_gate.move`, abort-17 tests; the localnet check in the log shows the abort at 100000001 MIST and success at
+100000000). The earlier text of this finding (unbounded setters, adjudicated as platform-authority trust at `83dbf25`) is superseded;
+`SECURITY.md` ("Platform-authority parameters") now states the ceilings. The cost model's re-pricing policy
+(`docs/economics/COST_MODEL.md` §2) remains the basis for any setter call inside them.
 
 ### F43 — The stale audit was published in npm 0.0.5
 
@@ -1173,7 +1174,7 @@ and the constant's doc comment are corrected; every declaration is documented. T
 | --- | --- | --- | --- | --- | --- |
 | `create_gate` | every gate field incl. display strings (unbounded) and policy | none | look-alike gates; phishing names and images in wallets | one shared object per call, paid by the attacker; price ≥ the minimum makes nothing free | UIs list gates by `AdminCap` ownership or curated IDs; never trust `nft_name`/`nft_image_url` |
 | `create_free_gate` | same, plus pays the free-gate fee (default 1 SUI from 0.0.7; 0.1 SUI on the live testnet object) | none | as above; free passes airdroppable without commission | fee per gate | fee (F27) |
-| `purchase` | payment coin size | none | — | one NFT per call, paid by the buyer | clients split the exact price (access-gate-client); no on-chain price ceiling (F42 note) |
+| `purchase` | payment coin size | none | — | one NFT per call, paid by the buyer | clients split the exact price (access-gate-client); the floor is capped at 0.1 SUI on chain (F42) |
 | `consume*` / `burn*` | own NFTs; nonce bytes (≥ 8, unbounded) | none | spam `AccessConsumedEvent`s for own passes | events paid by the caller | verifiers bind digest + sender + gate (F34); S2 nonce cap |
 | Views | — | none | — | — | — |
 
@@ -1582,6 +1583,7 @@ tests, against the real contract (not a self-compared vector).
     **(Decided 2026-10-08: refuse the combination at creation, `E_POLICY_COMBINATION` = 15, 0.0.6.)**
 20. **OQ20** Should `min_commission_mist` and `free_gate_fee_mist` have on-chain ceilings, or is the
     `PlatformAdminCap` (multisig) trust assumption sufficient? See F42.
+    **(Decided 2026-12-06: hard ceilings, 0.1 SUI and 10 SUI, `E_FEE_TOO_HIGH` = 17, 0.0.15; FU-0023.)**
 21. **OQ21** Should the testnet `0xd7ddaa94…` publication (formerly `0xa55789…`) run the `CUSTODY.md` lifecycle now
     (multisig, planned burn), so the process is proven on a real chain before mainnet, or does
     testnet stay with the deploy key until mainnet? (`SECURITY.md` currently says the latter.) See F3.
@@ -1715,6 +1717,7 @@ tests, against the real contract (not a self-compared vector).
   `E_ZERO_ADDRESS` corrected for the OQ12 zero-recipient refusal. Found and fixed **F51** (documentation drift). Re-run after editing: the same commands, all passing, the bytecode identical, the diff
   proven comment-only outside the documents. Verified live: npm `0.0.13` latest, tag `v0.0.13` = `4c5f9de`, consumers read from their manifests, no open Dependabot pull request. No defect found in
   the code. Counts: F1 to F51.
+- 2026-12-10 — lens-date reconciliation. The TS lens changed on 2026-11-01 (D106 e2e harness files in a tarball, D107 first-party shared build tooling). Checked against this package: `npm pack --dry-run` lists no e2e, test or audit file (the `files` whitelist is Move source, `Move.toml`, `Move.lock`, `Published.toml`, `deployments.json`, docs and the changelog), and the package has no dependency on `@meddleware/frontend-config`. No disposition change; the Template line now cites the 2026-11-01 TS date.
 
 ## Pre-save consistency checklist (this pass)
 
