@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-10
+
+- The testnet publication is replaced by a fresh publish of v0.0.16 (the per-pass auto-burn layout): package `0xde8318d6…2b93`, new `PlatformConfig`, Displays (V2) and the relay gate; `Published.toml` and `deployments.json` record it (FU-0244). The previous testnet package keeps running but is no longer the recorded one. No source change.
+
 ### Fixed
 
 - Spelling (D117, FU-0064): The package `author` and the on-chain guides say `Meddleware` (they said `MeddleWare`).
