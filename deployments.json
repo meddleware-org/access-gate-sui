@@ -1,6 +1,6 @@
 {
   "testnet": {
-    "platformConfigId": "0x3f81489df58233d96798f34ad44de325e1b4df7e4d615affe72ca181969ee7b5",
+    "platformConfigId": "0x8e4540ea9f5a4194d086eb3224755ba2b94de49d6399c41a5dee48c2e8e6d6dc",
     "custody": {
       "multisigAddress": null,
       "upgradeCapOwner": "0xa991ae11b0785718cd3ad1c616e804a4c083f431b3144bb845bdec651164864a",
@@ -8,11 +8,13 @@
       "burnedAt": null
     },
     "authorityObjects": {
-      "platformAdminCap": "0x6debe2328f31cf11808acded5ef02f16e4916da6e245988d302bae13d8e94aa0",
-      "publisher": "0x603ab7bf5d226071dd247319ef9eb6f1d186ba2d6baf22a3c84df785e7e0111f",
-      "displayAccessNft": "0xfde187721fa103d09c5ea7a7e86ffef459d0e39d962e285ece75d4507584ebdd",
-      "displaySoulboundNft": "0x27e9642e271d80248153be154a6d388a911298061147f0998af5c6497a38453d",
-      "upgradeCap": "0x7d63f6230dc3d711345f23dc1354d4a7d5beeb85aa7dbc80b1ab8df92dfddf92"
+      "platformAdminCap": "0xe50f4f5890b0dbe79891c49774493188df59ede9265f548da9c69b37b8bcb246",
+      "publisher": "0x8e495ac6977518078eac30700f8dd67891f911616653ceb34b6371bf33cf7e35",
+      "upgradeCap": "0x37526e4782a8d3a8aaf03e0464fc9ff1a777b196fc481b10ab2b48e46ceda0a8",
+      "displayAccessNft": "0x4ad3e2ae288a46156e4d20f0a7962a859c03a365033565557d7e4232853a95cc",
+      "displaySoulboundNft": "0xe181d83fda2106ece7aa80781e3b9545ea21e3834509170919e52211a7fb28b9",
+      "displayCapAccessNft": "0x5231837b99437c1bfcb5ae4d7738d665c4ae822d651f8f36ae218e3265ad4933",
+      "displayCapSoulboundNft": "0xbb49d70576355d08f2b880fc99ec84bd962eddce6fc274144bc59125f1c42749"
     }
   }
 }
